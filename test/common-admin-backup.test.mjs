@@ -54,22 +54,27 @@ const retentionFixture = ({ fail = false } = {}) => {
     fs: {
       mkdir: async () => {},
       readdir: async () => ['backup-old.zip', 'backup-older.zip', 'backup-new.zip', 'backup-log.json'],
-      unlink: async filename => { removed.push(filename); }
+      unlink: async filename => { removed.push(filename); },
+      rm: async () => {}
     },
     path: { join: (...parts) => parts.join('/') },
     backupDir: '/backups', backupName: () => 'backup-new.zip',
     withDataOperation: operation => operation(),
     mongoose: { connection: { name: 'test', db: { listCollections: () => ({ toArray: async () => [] }) } } },
     archiver: () => ({
-      on() {}, pipe() {}, append() {},
+      on() {}, pipe() {}, append() {}, abort() {},
       finalize: async () => { if (fail) throw new Error('archive failed'); }
     }),
     EJSON: { stringify: JSON.stringify },
     writeBackupLog: async () => { events.push('success-log'); },
+    persistBackup: async () => { events.push('persist'); },
+    prunePersistentBackups: async () => { events.push('prune'); },
+    persistentBackups: () => false,
+    isBackupCollection: () => false,
   };
   // Replace only stream construction so the actual completion/deletion ordering runs.
   const executable = createBackupSource.replace("(await import('node:fs')).createWriteStream(target)", 'makeOutput()');
-  context.makeOutput = () => ({ on(event, callback) { if (event === 'close') finish = callback; } });
+  context.makeOutput = () => ({ destroy() {}, on(event, callback) { if (event === 'close') finish = callback; } });
   vm.runInNewContext(`${executable}\nthis.runBackup = createBackup;`, context);
   return { run: () => context.runBackup('automatic'), removed, events, finish: () => finish() };
 };
@@ -83,7 +88,7 @@ test('automatic backup deletes old ZIPs only after the new ZIP closes and succes
   fixture.finish();
   const result = await running;
   assert.equal(result.filename, 'backup-new.zip');
-  assert.deepEqual(fixture.events, ['success-log']);
+  assert.deepEqual(fixture.events, ['persist', 'success-log', 'prune']);
   assert.deepEqual(fixture.removed.sort(), ['/backups/backup-old.zip', '/backups/backup-older.zip']);
 });
 

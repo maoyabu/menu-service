@@ -7,6 +7,7 @@ import { EJSON, ObjectId, Long } from 'bson';
 import unzipper from 'unzipper';
 import AdmZip from 'adm-zip';
 import os from 'node:os';
+import { isBackupCollection } from '../utils/commonAdminBackupStorage.js';
 
 // Evaluate only the restore routine: never start the server or connect to a DB.
 const source = await fs.readFile(new URL('../routes/commonAdmin.js', import.meta.url), 'utf8');
@@ -15,7 +16,7 @@ const sessions = ['sessions', 'chounaikai_sessions'];
 const fixture = (contents, { failInsert = false, actualZip = false } = {}) => {
 	const data = new Map([...sessions.map(name => [name, [{ oldSession: true }]]), ['users', [{ oldUser: true }]]]);
 	const writes = [];
-	const context = vm.createContext({ path, EJSON, withDataOperation: async operation => operation(),
+	const context = vm.createContext({ path, EJSON, isBackupCollection, withDataOperation: async operation => operation(),
 		unzipper: actualZip ? unzipper : { Open: { file: async () => ({ files: Object.entries(contents).map(([name, docs]) => ({
 			path: `${name}.json`, buffer: async () => Buffer.from(EJSON.stringify(docs))
 		})) }) } },
@@ -51,6 +52,14 @@ test('invalid backup does not delete existing data or sessions', async () => {
 	const { writes, restore } = fixture({ users: { invalid: true } });
 	await assert.rejects(restore('unused.zip'), /配列ではありません/);
 	assert.deepEqual(writes, []);
+});
+
+test('restore rejects backup storage collections before deleting any application data', async () => {
+	for (const collection of ['commonAdminBackups.files', 'commonAdminBackups.chunks', 'commonAdminBackupLog']) {
+		const { writes, restore } = fixture({ users: [], [collection]: [] });
+		await assert.rejects(restore('unused.zip'), /保存用コレクション/);
+		assert.deepEqual(writes, []);
+	}
 });
 
 test('session invalidation precedes user replacement even if insertion fails', async () => {

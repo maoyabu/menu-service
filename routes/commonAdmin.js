@@ -12,6 +12,9 @@ import fsSync from 'node:fs';
 import { EJSON } from 'bson';
 import nodemailer from 'nodemailer';
 import { fetchNeighborhoodRoles } from '../utils/commonAdminRoles.js';
+import { persistentBackups, isBackupCollection, readPersistentBackupLog, writePersistentBackupLog,
+  persistBackup, prunePersistentBackups, downloadPersistentBackup } from '../utils/commonAdminBackupStorage.js';
+import { startDailyBackupScheduler } from '../utils/commonAdminBackupScheduler.js';
 
 const app = express.Router();
 const backupDir = path.resolve(process.env.COMMON_ADMIN_BACKUP_DIR || './backup/common-admin');
@@ -403,10 +406,12 @@ app.delete('/api/groups/:id', async (req, res, next) => {
 
 const backupName = () => `backup-${new Date().toISOString().replace(/[:.]/g, '-')}.zip`;
 const readBackupLog = async () => {
+	if (persistentBackups()) return readPersistentBackupLog();
 	try { return JSON.parse(await fs.readFile(backupLogPath, 'utf8')); }
 	catch (error) { if (error.code === 'ENOENT') return []; throw error; }
 };
 const writeBackupLog = async (entry) => {
+	if (persistentBackups()) return writePersistentBackupLog(entry);
 	await fs.mkdir(backupDir, { recursive: true });
 	const log = await readBackupLog();
 	log.push(entry);
@@ -431,20 +436,32 @@ const createBackup = async (trigger = 'manual') => withDataOperation(async () =>
 	const archive = archiver('zip', { zlib: { level: 9 } });
 	const output = (await import('node:fs')).createWriteStream(target);
 	const completion = new Promise((resolve, reject) => { output.on('close', resolve); output.on('error', reject); archive.on('error', reject); });
-	archive.pipe(output);
-	archive.append(EJSON.stringify({ createdAt: new Date(), database: mongoose.connection.name, format: 'mongo-ejson-v1' }, null, 2, { relaxed: false }), { name: 'BACKUP_META.json' });
-	for (const { name } of collections) {
-		if (name.startsWith('system.')) continue;
-		const documents = await mongoose.connection.db.collection(name).find({}).toArray();
-		archive.append(EJSON.stringify(documents, null, 2, { relaxed: false }), { name: `${name}.json` });
+	// A stream can fail while a collection query is still pending.
+	void completion.catch(() => {});
+	try {
+		archive.pipe(output);
+		archive.append(EJSON.stringify({ createdAt: new Date(), database: mongoose.connection.name, format: 'mongo-ejson-v1' }, null, 2, { relaxed: false }), { name: 'BACKUP_META.json' });
+		for (const { name } of collections) {
+			if (name.startsWith('system.') || isBackupCollection(name)) continue;
+			const documents = await mongoose.connection.db.collection(name).find({}).toArray();
+			archive.append(EJSON.stringify(documents, null, 2, { relaxed: false }), { name: `${name}.json` });
+		}
+		await archive.finalize();
+		await completion;
+		const createdAt = new Date().toISOString();
+		await persistBackup(filename, target);
+		await writeBackupLog({ filename, createdAt, trigger, status: 'success' });
+		await prunePersistentBackups(filename);
+		const previousFiles = (await fs.readdir(backupDir)).filter((name) => /^backup-.*\.zip$/.test(name) && name !== filename);
+		await Promise.all(previousFiles.map((name) => fs.unlink(path.join(backupDir, name))));
+		if (persistentBackups()) await fs.unlink(target);
+		return { filename, createdAt, trigger, status: 'success' };
+	} catch (error) {
+		archive.abort();
+		output.destroy();
+		await fs.rm(target, { force: true }).catch(() => {});
+		throw error;
 	}
-	await archive.finalize();
-	await completion;
-	const createdAt = new Date().toISOString();
-	await writeBackupLog({ filename, createdAt, trigger, status: 'success' });
-	const previousFiles = (await fs.readdir(backupDir)).filter((name) => /^backup-.*\.zip$/.test(name) && name !== filename);
-	await Promise.all(previousFiles.map((name) => fs.unlink(path.join(backupDir, name))));
-	return { filename, createdAt, trigger, status: 'success' };
 });
 
 const sessionCollectionNames = ['sessions', 'chounaikai_sessions'];
@@ -456,6 +473,7 @@ const restoreBackup = async (filePath, { includeSessions = false } = {}) => with
 	for (const entry of entries) {
 		const collection = path.basename(entry.path, '.json');
         if (entry.path !== `${collection}.json` || !collection || collection.startsWith('system.') || collection.includes('$') || collection.includes('\0')) throw new Error('不正なコレクション名です。');
+        if (isBackupCollection(collection)) throw new Error('バックアップ保存用コレクションは復元できません。');
         if (documentsByCollection.some(item => item.collection === collection)) throw new Error('重複するコレクションです。');
 		const documents = EJSON.parse((await entry.buffer()).toString('utf8'), { relaxed: false });
 		if (!Array.isArray(documents)) throw new Error(`${collection}.json は配列ではありません。`);
@@ -517,6 +535,7 @@ app.get('/api/backups/:filename/download', async (req, res, next) => {
 		if (!/^backup-.*\.zip$/.test(filename)) return res.status(400).json({ error: '不正なバックアップ名です。' });
 		const latest = (await listBackups()).find((entry) => entry.status === 'success');
 		if (!latest || latest.filename !== filename) return res.status(403).json({ error: 'ダウンロードできるのは最新バックアップのみです。' });
+		if (persistentBackups()) return await downloadPersistentBackup(filename, res);
 		const filePath = path.join(backupDir, filename);
 		await fs.access(filePath);
 		res.download(filePath, filename);
@@ -534,12 +553,10 @@ app.post('/api/backups/restore', upload.single('backup'), async (req, res, next)
 	finally { if (req.file?.path) await fs.rm(req.file.path, { force: true }); }
 });
 
+let backupScheduler;
 export function startCommonAdminBackupScheduler() {
-return cron.schedule('0 0 * * *', async () => {
-	try { const result = await createBackup('automatic'); console.log(`自動バックアップ成功: ${result.filename}`); }
-	catch (error) { console.error('自動バックアップ失敗:', error); try { await writeBackupLog({ createdAt: new Date().toISOString(), trigger: 'automatic', status: 'failed', error: error.message }); } catch (logError) { console.error('バックアップログ保存失敗:', logError); } }
-}, { timezone: process.env.BACKUP_TIMEZONE || 'Asia/Tokyo' });
-
+  backupScheduler ||= startDailyBackupScheduler({ cron, createBackup, listBackups, writeBackupLog });
+  return backupScheduler;
 }
 
 app.get('*', (req, res) => {
