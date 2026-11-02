@@ -404,7 +404,7 @@ app.delete('/api/groups/:id', async (req, res, next) => {
 	} catch (error) { next(error); }
 });
 
-const backupName = () => `backup-${new Date().toISOString().replace(/[:.]/g, '-')}.zip`;
+const backupName = (date = new Date()) => `backup-${new Date(date.getTime() + 9 * 60 * 60 * 1000).toISOString().replace(/[:.]/g, '-').replace(/Z$/, '-JST')}.zip`;
 const readBackupLog = async () => {
 	if (persistentBackups()) return readPersistentBackupLog();
 	try { return JSON.parse(await fs.readFile(backupLogPath, 'utf8')); }
