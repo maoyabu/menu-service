@@ -28,8 +28,24 @@ export async function persistBackup(filename, filePath) {
 export async function prunePersistentBackups(filename) {
   if (!persistentBackups()) return;
   const store = bucket();
-  const previous = await store.find({ filename: { $ne: filename } }).toArray();
-  for (const file of previous) await store.delete(file._id);
+  const files = await store.find({}).toArray();
+  const latest = files.filter(file => file.filename === filename)
+    .sort((a, b) => new Date(b.uploadDate || 0) - new Date(a.uploadDate || 0) || String(b._id).localeCompare(String(a._id)))[0];
+  if (!latest) throw new Error('最新バックアップが保存先にありません。古いバックアップは削除しません。');
+  for (const file of files) if (String(file._id) !== String(latest._id)) await store.delete(file._id);
+}
+
+export async function prunePersistentBackupLog(filename) {
+  const logs = mongoose.connection.db.collection(backupLogCollection);
+  const latest = await logs.findOne({ filename, status: 'success' }, { sort: { createdAt: -1, _id: -1 } });
+  if (!latest) throw new Error('最新バックアップの成功履歴がありません。');
+  await logs.deleteMany({ _id: { $ne: latest._id } });
+}
+
+export async function deletePersistentBackup(filename) {
+  const store = bucket();
+  for (const file of await store.find({ filename }).toArray()) await store.delete(file._id);
+  await mongoose.connection.db.collection(backupLogCollection).deleteMany({ filename });
 }
 
 export async function downloadPersistentBackup(filename, res) {

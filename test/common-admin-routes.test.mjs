@@ -51,3 +51,21 @@ test('unknown pages return 404', () => {
   const res = response(); pageHandler({ path: '/missing' }, res);
   assert.equal(res.statusCode, 404);
 });
+
+test('backup page exposes a working manual delete action and refreshes the list', async () => {
+  const res=response();pageHandler({path:'/data'},res);
+  const nodes={};const node=selector=>nodes[selector] ||= {textContent:'',innerHTML:'',addEventListener(event,handler){this[event]=handler;}};
+  const calls=[];let deleted=false;
+  const context={document:{querySelector:node},confirm:()=>true,fetch:async(url,options)=>{
+    calls.push({url,options});if(options?.method==='DELETE')deleted=true;
+    return {ok:true,status:200,headers:{get:()=> 'application/json'},json:async()=> options?.method==='DELETE' ? {deleted:true} : deleted?[]:[{filename:'backup-latest.zip',status:'success',trigger:'manual',downloadable:true}]};
+  }};
+  for(const [,script] of res.body.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)) vm.runInNewContext(script,context);
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.match(node('#backups').innerHTML,/data-delete-backup="backup-latest.zip"/);
+  assert.match(node('#backups').innerHTML,/最新をダウンロード/);
+  const button={dataset:{deleteBackup:'backup-latest.zip'}};
+  await node('#backups').click({target:{closest:()=>button}});
+  assert.ok(calls.some(call=>call.url==='/admin/common/api/backups/backup-latest.zip'&&call.options?.method==='DELETE'));
+  assert.match(node('#backups').innerHTML,/バックアップはありません/);
+});

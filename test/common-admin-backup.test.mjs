@@ -74,7 +74,7 @@ const retentionFixture = ({ fail = false } = {}) => {
     EJSON: { stringify: JSON.stringify },
     writeBackupLog: async () => { events.push('success-log'); },
     persistBackup: async () => { events.push('persist'); },
-    prunePersistentBackups: async () => { events.push('prune'); },
+    pruneBackups: async () => { events.push('prune'); removed.push('/backups/backup-old.zip', '/backups/backup-older.zip'); },
     persistentBackups: () => false,
     isBackupCollection: () => false,
   };
