@@ -100,14 +100,14 @@ async function aiUI(loading) {
   const context = {
     document: { createElement: () => element(), getElementById: id => ({ 'wm2-ai-form': form, 'wm2-ai-status': status,
       'wm2-ai-save-settings': save, 'wm2-plan-source-modal': modal, 'wm2-ai-preview': preview })[id] || null },
-    URL, window: { weekMenuLoading: loading, weekMenuData: {},
+    URL, TextDecoder, window: { weekMenuLoading: loading, weekMenuData: {},
       location: { href: 'https://example.test/users/week-menu', assign: url => navigations.push(url) } },
     fetch: async (url, options) => options.method === 'GET'
       ? { ok: true, json: async () => ({ configured: true, settings: { preference: '魚中心', targets: {} } }) }
-      : new Promise(resolve => pending.push({ url, resolve }))
+      : new Promise(resolve => pending.push({ url, resolve, body: JSON.parse(options.body) }))
   };
   vm.runInNewContext(aiScript, context); await tick();
-  return { form, modal, preview, pending, navigations, submit: () => form.listeners.get('submit')({ preventDefault() {} }) };
+  return { form, modal, preview, pending, navigations, status, submit: () => form.listeners.get('submit')({ preventDefault() {} }) };
 }
 test('AI preview locks the page until ready; adopting the proposal stays locked through navigation', async () => {
   const l = loadingUI(); const h = await aiUI(l.loading);
@@ -135,6 +135,40 @@ test('failed AI preview releases the page for another attempt', async () => {
   assert.equal(l.dialog.open, false); assert.equal(h.modal.dataset.aiBusy, 'false');
   const retry = h.submit(); assert.equal(h.pending.length, 2);
   h.pending[1].resolve({ ok: false, json: async () => ({ error: '再試行してください' }) }); await retry;
+});
+function streamed(events) {
+  const bytes = new TextEncoder().encode(events.map(event => JSON.stringify(event)).join('\n') + '\n');
+  let offset = 0;
+  return { ok: true, headers: { get: () => 'application/x-ndjson; charset=utf-8' },
+    body: { getReader: () => ({
+      async read() {
+        if (offset >= bytes.length) return { done: true };
+        const value = bytes.slice(offset, offset += 5); return { value, done: false };
+      }, releaseLock() {}
+    }) }
+  };
+}
+test('AI preview consumes split UTF-8 heartbeat chunks until the final result', async () => {
+  const l = loadingUI(); const h = await aiUI(l.loading); const pending = h.submit();
+  assert.equal(h.pending[0].body.progressStream, true);
+  h.pending[0].resolve(streamed([{ type: 'progress' }, { type: 'progress' }, { type: 'result', data: {
+    success: true, token: 'draft', mode: 'preference', summary: '魚中心の献立', targets: {
+      energyMin: null, energyMax: null, lipidMax: null, proteinMin: null, carbohydrateMax: null
+    }, days: [], warnings: [], unavailableCount: 0, excludedCount: 0
+  } }]));
+  await pending;
+  assert.equal(l.dialog.open, false);
+  assert.ok(h.preview.children.some(child => child.textContent === '魚中心の献立'));
+});
+test('stream errors and dropped connections release the page with an actionable message', async () => {
+  for (const [events, expected] of [
+    [[{ type: 'progress' }, { type: 'error', error: 'モデルIDを確認してください。' }], /モデルID/],
+    [[{ type: 'progress' }], /途中で切れました/]
+  ]) {
+    const l = loadingUI(); const h = await aiUI(l.loading); const pending = h.submit();
+    h.pending[0].resolve(streamed(events)); await pending;
+    assert.equal(l.dialog.open, false); assert.match(h.status.textContent, expected);
+  }
 });
 test('automatic and model regeneration call only the explicitly selected proposal method', async () => {
   for (const [selector, path] of [['[data-source-auto]', 'regenerate'], ['[data-apply-template]', 'apply-template']]) {

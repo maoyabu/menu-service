@@ -10,7 +10,8 @@ import { isLoggedIn } from '../middleware.js';
 import { servicesForGroupMember } from '../utils/groupServices.js';
 import { normalizeNutritionTargets } from '../utils/menuNutrition.js';
 import { readMealPreferences } from '../utils/aiMenuPreferences.js';
-import { buildMenuCandidates, interpretAndRank, planNutritionWeek, planPreferenceWeek, validateNutritionDraft } from '../utils/aiMenuPlanner.js';
+import { buildMenuCandidates, interpretAndRank, requestStructuredAI, planNutritionWeek, planPreferenceWeek, validateNutritionDraft } from '../utils/aiMenuPlanner.js';
+import { menuProgress } from '../utils/menuProgress.js';
 
 export const nutritionPlanFingerprint = dayPlans => crypto.createHash('sha256').update(JSON.stringify(
   (dayPlans || []).map(day => ({
@@ -97,6 +98,7 @@ export function createAiWeekMenuRouter({
     const userId = String(req.user._id);
     if (active.has(userId)) return res.status(429).json({ error: 'AI提案を作成中です。完了までお待ちください。' });
     active.add(userId);
+    const progress = menuProgress(req, res);
     try {
       const scope = context(req, res);
       const settings = readSettings(req.body);
@@ -104,11 +106,15 @@ export function createAiWeekMenuRouter({
       if (!replacement && await PlanModel.exists({ group: scope.groupId, weekStart: scope.weekStart })) {
         return res.status(409).json({ error: 'この週には保存済みPLANがあります。画面を再読み込みしてください。' });
       }
+      progress.start();
       // Preferences persist independently of whether a feasible plan can be found.
       await UserModel.updateOne({ _id: req.user._id }, { $set: { aiMenuSettings: settings } }, { runValidators: true });
       const { candidates, unavailableCount } = await loadCandidates(settings.mode);
       if (!candidates.length) throw new Error('提案できるメニューがありません。');
-      const ranked = await rank(candidates, settings.preference, settings.targets, undefined, { mode: settings.mode, mealPreferences: settings.mealPreferences });
+      const ranked = await rank(candidates, settings.preference, settings.targets,
+        request => requestStructuredAI({ ...request, signal: progress.signal }),
+        { mode: settings.mode, mealPreferences: settings.mealPreferences, signal: progress.signal });
+      progress.signal.throwIfAborted();
       const proposed = settings.mode === 'strict' ? planNutritionWeek(ranked.candidates, ranked.targets) : planPreferenceWeek(ranked.candidates);
       const days = validateNutritionDraft(proposed, ranked.candidates, ranked.targets, { mode: settings.mode });
       const token = crypto.randomUUID();
@@ -118,10 +124,13 @@ export function createAiWeekMenuRouter({
         createdAt: now(), replacement, mealPreferences: settings.mealPreferences, mode: settings.mode, warnings: ranked.warnings || [], preference: settings.preference, targets: ranked.targets, summary: ranked.summary,
         candidateFingerprints: Object.fromEntries(candidates.filter(menu => usedIds.has(menu.id)).map(menu => [menu.id, candidateFingerprint(menu)])), days
       };
-      res.json({ success: true, token, days, mode: settings.mode, warnings: ranked.warnings || [], targets: ranked.targets, summary: ranked.summary,
+      if (req.body.progressStream && typeof req.session.save === 'function') {
+        await new Promise((resolve, reject) => req.session.save(error => error ? reject(new Error('提案の保存に失敗しました。再度お試しください。')) : resolve()));
+      }
+      progress.result({ success: true, token, days, mode: settings.mode, warnings: ranked.warnings || [], targets: ranked.targets, summary: ranked.summary,
         unavailableCount, excludedCount: candidates.length - ranked.candidates.length });
-    } catch (error) { fail(res, error); }
-    finally { active.delete(userId); }
+    } catch (error) { progress.error(error); }
+    finally { progress.stop(); active.delete(userId); }
   });
   router.post('/apply', async (req, res) => {
     const userId = String(req.user._id);

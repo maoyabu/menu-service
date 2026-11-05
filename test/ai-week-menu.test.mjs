@@ -213,3 +213,35 @@ test('AI replacement rejects wrong-plan scope, concurrent edits, current-week an
     assert.ok(adopted.statusCode >= 400, variant); assert.equal(h.writes, 1);
   }
 });
+function streamResponse(h) {
+  const res = h.response(); res.chunks = []; res.listeners = {}; res.headers = {};
+  res.setHeader = (key, value) => { res.headers[key] = value; };
+  res.flushHeaders = () => { res.flushed = true; };
+  res.on = (name, listener) => { res.listeners[name] = listener; };
+  res.write = chunk => {
+    const event = JSON.parse(chunk);
+    if (event.type === 'result') assert.equal(res.sessionSaved, true);
+    res.chunks.push(event);
+  };
+  res.end = () => { res.ended = true; res.listeners.close?.(); };
+  h.session.save = callback => { res.sessionSaved = true; callback(); };
+  return res;
+}
+test('streaming preview saves its adoptable draft before ending the streamed result', async () => {
+  const h = setup(); h.req.body.progressStream = true;
+  const res = streamResponse(h); await h.call('/preview', h.req, res);
+  assert.equal(res.flushed, true); assert.equal(res.chunks[0].type, 'progress');
+  const result = res.chunks.at(-1); assert.equal(result.type, 'result');
+  assert.equal(result.data.success, true); assert.equal(result.data.token, h.session.aiMenuDraft.token);
+  assert.equal(res.ended, true); assert.equal(h.rankOptions.signal.aborted, false);
+  h.req.body.token = result.data.token;
+  assert.equal((await h.call('/apply')).body.success, true);
+});
+test('streamed errors are delivered after headers without breaking retry handling', async () => {
+  const h = setup(); h.req.body.progressStream = true; h.docs = [];
+  const res = streamResponse(h); await h.call('/preview', h.req, res);
+  assert.equal(res.chunks[0].type, 'progress'); assert.equal(res.chunks.at(-1).type, 'error');
+  assert.equal(res.ended, true); assert.equal(h.session.aiMenuDraft, undefined);
+  h.docs = docs(); const retry = streamResponse(h); await h.call('/preview', h.req, retry);
+  assert.equal(retry.chunks.at(-1).type, 'result');
+});

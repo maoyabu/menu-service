@@ -22,10 +22,39 @@
   async function request(path, body) {
     const response = await fetch(`${path === 'settings' ? '/users/ai-menu' : '/users/week-menu/ai'}/${path}`, {
       method: body ? 'POST' : 'GET', headers: { 'Content-Type': 'application/json' },
-      ...(body ? { body: JSON.stringify(body) } : {})
+      ...(body ? { body: JSON.stringify(path === 'preview' ? { ...body, progressStream: true } : body) } : {})
     });
-    const json = await response.json().catch(() => ({}));
-    if (!response.ok) throw new Error(json.error || '処理に失敗しました。再読み込みしてお試しください。');
+    if (response.headers?.get('content-type')?.includes('application/x-ndjson')) {
+      if (!response.ok || !response.body) throw new Error('AI提案の通信を開始できませんでした。再度お試しください。');
+      const reader = response.body.getReader();
+      const decoder = new TextDecoder();
+      let buffer = '';
+      let result;
+      const parseLine = line => {
+        if (!line.trim()) return;
+        const event = JSON.parse(line);
+        if (event.type === 'error') throw new Error(event.error || 'AI提案を作成できませんでした。');
+        if (event.type === 'result') result = event.data;
+      };
+      try {
+        while (true) {
+          const { value, done } = await reader.read();
+          buffer += done ? decoder.decode() : decoder.decode(value, { stream: true });
+          let newline;
+          while ((newline = buffer.indexOf('\n')) !== -1) {
+            parseLine(buffer.slice(0, newline)); buffer = buffer.slice(newline + 1);
+          }
+          if (done) { if (buffer) parseLine(buffer); break; }
+        }
+      } finally { reader.releaseLock(); }
+      if (!result?.success) throw new Error('AI提案の通信が途中で切れました。時間をおいて再度お試しください。');
+      return result;
+    }
+    const json = await response.json().catch(() => null);
+    if (!response.ok) throw new Error(json?.error || (response.status === 503 || response.status === 504
+      ? 'サーバーから応答がありません。Herokuのタイムアウトや稼働状況を確認してください。'
+      : `処理に失敗しました（HTTP ${response.status || '不明'}）。再読み込みしてお試しください。`));
+    if (!json) throw new Error('正常な応答を受信できませんでした。ログイン状態を確認し、再読み込みしてください。');
     return json;
   }
   function setBusy(value) {

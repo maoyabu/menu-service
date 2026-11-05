@@ -24,7 +24,7 @@ OPENAI_API_KEY=...
 OPENAI_MENU_MODEL=gpt-4.1-mini
 ```
 
-`OPENAI_MENU_MODEL`は任意で、省略時はgpt-4.1-miniです。変更する場合は、利用アカウントで使えるResponses API / Structured Outputs対応のモデルIDを指定してください。
+`OPENAI_MENU_MODEL`は任意です。互換用の`OPENAI_MODEL`も読み込みますが、両方ある場合は`OPENAI_MENU_MODEL`を優先し、どちらも未指定ならgpt-4.1-miniです。モデルIDは小文字の`gpt-4.1-mini`のように正確に指定してください。変更する場合は、利用アカウントで使えるResponses API / Structured Outputs対応のモデルIDを指定してください。
 APIキー未設定のときは要望の登録だけ利用でき、AI提案は無効です。自動提案への暗黙の切り替えはしません。
 仕様: https://developers.openai.com/api/docs/guides/structured-outputs
 既定モデル: https://developers.openai.com/api/docs/models/gpt-4.1-mini
@@ -32,6 +32,22 @@ APIキー未設定のときは要望の登録だけ利用でき、AI提案は無
 AIには要望、候補料理の名称・分類・調理法・食材／調味料名・1人分の栄養値を送ります。
 ユーザーの氏名、メール、プロフィールは送信しません。Responses APIは `store: false` で呼び出します。
 AIが要望を整理し、候補を40件ずつ（最大3リクエスト並行）評価・除外します。メニューIDごとの必須キーを持つJSON Schemaで評価を受け取り、不足があれば不足分を1回再評価します。それでも不足する候補だけを除外し、評価済み候補で提案を続けて画面にその旨を表示します。候補数に応じてAPI呼び出し数・待ち時間・費用が増えます。
+
+## Herokuの設定と長時間処理
+
+HerokuのConfig Varsも `.env` と同じく `OPENAI_API_KEY` と `OPENAI_MENU_MODEL=gpt-4.1-mini` を設定してください。
+従来の実装は `OPENAI_MODEL` を読まず既定モデルに戻っていたため、ローカルで動いていても、その値が有効だったとは限りません。
+モデルが見つからない／利用権限がない場合は、モデルIDの設定を確認するメッセージを表示します。
+
+ブラウザーのAI提案は `progressStream:true` を指定し、サーバーが `application/x-ndjson` の進捗応答を開始します。
+AI評価中は10秒ごとに進捗データを送信し、最後に結果またはエラーを送ります。
+Herokuの初回30秒・以後無通信55秒のタイムアウトを避けるためのもので、OpenAI自体への各リクエストのタイムアウトは60秒です。
+仕様: https://devcenter.heroku.com/articles/request-timeout#long-polling-and-streaming-responses
+
+ブラウザー切断時は進捗送信とAI呼び出しを中止します。完了結果を返す前に、採用に必要な提案データをセッションへ保存します。
+既存のJSONクライアントには従来どおりJSONで応答します。
+Herokuが503/504などのHTMLエラーページを返す場合も、空のJSONとして扱わず、稼働状況やタイムアウトの確認を案内します。
+実際にH12が発生したかどうかは、Herokuログで確認してください。コード変更はHerokuへの再デプロイ後に反映されます。
 
 ## 栄養値の型統一
 
