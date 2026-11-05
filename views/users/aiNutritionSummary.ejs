@@ -1,0 +1,28 @@
+<% const strictProposal = !proposal.mode || proposal.mode === 'strict'; %>
+<details id="wm2-ai-saved-summary" class="mx-4 my-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm">
+  <summary class="cursor-pointer font-semibold text-emerald-900">AI提案の内容（月〜日・1人分）</summary>
+  <p class="mt-2 whitespace-pre-wrap"><%= proposal.summary %></p>
+  <dl class="mt-3 space-y-2 text-xs">
+    <% if (proposal.preference) { %><div><dt class="font-semibold">採用時の共通要望</dt><dd class="whitespace-pre-wrap"><%= proposal.preference %></dd></div><% } %>
+    <% for (const [meal, label] of [['breakfast', '朝食'], ['lunch', '昼食'], ['dinner', '夕食']]) { %>
+      <% if (proposal.mealPreferences?.[meal]) { %><div><dt class="font-semibold">採用時の<%= label %>への要望</dt><dd class="whitespace-pre-wrap"><%= proposal.mealPreferences[meal] %></dd></div><% } %>
+    <% } %>
+  </dl>
+  <p class="mt-2 text-xs text-gray-600"><%= strictProposal ? '提案採用時点の材料データによる計算値です。献立を編集すると、この達成結果は無効になります。' : '要望重視：料理名・食材・調理法から判断した提案です。栄養目標の数値達成は検証していません。データ不足は未計算と表示します。' %></p>
+  <% for (const warning of proposal.warnings || []) { %><p class="mt-2 text-xs text-amber-800"><%= warning %></p><% } %>
+  <% if (strictProposal) { %>
+  <p class="mt-2 text-xs">1日目標：<%= proposal.targets.energyMin %>〜<%= proposal.targets.energyMax %> kcal
+    <% if (proposal.targets.lipidMax !== null) { %> ／ 脂質 <%= proposal.targets.lipidMax %> g以下<% } %>
+    <% if (proposal.targets.proteinMin !== null) { %> ／ たんぱく質 <%= proposal.targets.proteinMin %> g以上<% } %>
+    <% if (proposal.targets.carbohydrateMax !== null) { %> ／ 炭水化物 <%= proposal.targets.carbohydrateMax %> g以下<% } %>
+  </p>
+  <% } %>
+  <div class="mt-2 overflow-x-auto">
+    <table class="w-full text-right text-xs"><thead><tr><th>曜日</th><th>kcal</th><th>脂質 g</th><th>たんぱく質 g</th><th>炭水化物 g</th></tr></thead>
+      <tbody><% for (const day of proposal.days) { %><tr>
+        <th><%= ['月','火','水','木','金','土','日'][day.dayIndex] %></th>
+        <% for (const key of ['energy','lipid','protein','carbohydrate']) { %><td class="p-1"><%= day.nutrition ? Number(day.nutrition[key]).toFixed(1) : '未計算' %></td><% } %>
+      </tr><% } %></tbody>
+    </table>
+  </div>
+</details>

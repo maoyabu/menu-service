@@ -1,5 +1,8 @@
 <!-- weekMenu2: Unified /users/week-menu view using shared week menu core logic + myTop preview design -->
 <%- include('weekMenuCore') %>
+<% if (typeof aiProposal !== 'undefined' && aiProposal) { %>
+  <%- include('aiNutritionSummary', { proposal: aiProposal }) %>
+<% } %>
 
 <style>
   /* ===== Inline 7 DAYS PLAN calendar (compact, myTop palette) ===== */
@@ -1045,17 +1048,17 @@
   </div>
 </div>
 
-<% if (shouldPromptPlanSource) { %>
-<div id="wm2-plan-source-modal" class="fixed inset-0 z-[90]">
+<% if (!isModelPlanMode && currentGroupId) { %>
+<div id="wm2-plan-source-modal" class="fixed inset-0 z-[90] <%= shouldPromptPlanSource ? '' : 'hidden' %>" role="dialog" aria-modal="true" aria-labelledby="wm2-plan-source-title">
   <div class="absolute inset-0 bg-black/40"></div>
-  <div class="relative mx-auto mt-10 w-[760px] max-w-[96vw] rounded-2xl bg-white shadow-xl">
+  <div class="relative mx-auto mt-4 w-[1060px] max-w-[96vw] max-h-[94vh] overflow-y-auto rounded-2xl bg-white shadow-xl">
     <div class="flex items-center justify-between border-b px-5 py-3">
-      <h3 class="font-semibold">この週のPLANを作成</h3>
+      <h3 id="wm2-plan-source-title" class="font-semibold">この週のPLANを作成</h3>
       <button type="button" class="text-gray-500" data-source-close>✕</button>
     </div>
     <div class="space-y-4 p-5">
-      <p class="text-sm text-gray-600">モデルPLANから反映するか、自動提案の内容で始めるかを選べます。</p>
-      <div class="grid grid-cols-1 gap-3 md:grid-cols-2">
+      <p id="wm2-plan-source-description" class="text-sm text-gray-600">自動設定・モデルPLAN・AIによる提案から、この週の作成方法を選べます。</p>
+      <div class="grid grid-cols-1 gap-3 lg:grid-cols-3">
         <button type="button" class="rounded-xl border border-blue-200 bg-blue-50 p-4 text-left hover:bg-blue-100" data-source-auto>
           <span class="inline-flex items-center gap-2 text-sm font-bold text-blue-800"><span class="lucide w-4 h-4" data-lucide="sparkles"></span>自動設定で始める</span>
           <span class="mt-2 block text-xs text-blue-700">画面に表示されている自動提案を編集します。</span>
@@ -1075,10 +1078,15 @@
             <% } %>
           </div>
         </div>
+        <%- include('aiWeekMenuForm') %>
       </div>
+      <div id="wm2-ai-preview" class="hidden rounded-xl border border-emerald-200 p-4" aria-live="polite"></div>
     </div>
   </div>
 </div>
+<%- include('weekMenuLoading') %>
+<script src="/js/aiWeekMenu.js" defer></script>
+<script src="/js/weekMenuSource.js" defer></script>
 <% } %>
 
 <script>
@@ -1376,59 +1384,6 @@
           alert(err.message || 'モデルPLANを保存できませんでした。');
         } finally {
           saveModelBtn.disabled = false;
-        }
-      });
-    }
-    const sourceModal = document.getElementById('wm2-plan-source-modal');
-    if (sourceModal) {
-      const closeSource = () => sourceModal.remove();
-      sourceModal.addEventListener('click', async (event) => {
-        if (event.target.closest('[data-source-close]')) {
-          closeSource();
-          return;
-        }
-        const autoBtn = event.target.closest('[data-source-auto]');
-        if (autoBtn) {
-          autoBtn.disabled = true;
-          try {
-            if (window.weekMenuAPI && window.weekMenuAPI.saveWeekPlanSilently) {
-              await window.weekMenuAPI.saveWeekPlanSilently();
-            }
-            const planId = (window.weekMenuData && window.weekMenuData.planId) || '';
-            if (planId) {
-              const url = new URL(window.location.href);
-              url.searchParams.set('plan', planId);
-              window.history.replaceState({}, '', url.toString());
-            }
-            closeSource();
-          } catch (_) {
-            closeSource();
-          }
-          return;
-        }
-        const templateBtn = event.target.closest('[data-apply-template]');
-        if (!templateBtn) return;
-        const templateId = templateBtn.getAttribute('data-apply-template');
-        if (!templateId) return;
-        templateBtn.disabled = true;
-        try {
-          const res = await fetch('/users/week-menu/apply-template', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              templateId,
-              groupId: (window.weekMenuData && window.weekMenuData.currentGroupId) || '',
-              weekStart: (window.weekMenuData && window.weekMenuData.weekStartISO) || ''
-            })
-          });
-          const json = await res.json().catch(() => ({}));
-          if (!res.ok || !json.success) throw new Error(json.error || 'モデルPLANを反映できませんでした。');
-          const url = new URL(window.location.href);
-          if (json.planId) url.searchParams.set('plan', json.planId);
-          window.location.assign(url.toString());
-        } catch (err) {
-          alert(err.message || 'モデルPLANを反映できませんでした。');
-          templateBtn.disabled = false;
         }
       });
     }
@@ -5162,78 +5117,6 @@
         if (box && !box.classList.contains('hidden')) render();
       });
     });
-
-    const regenBtn = document.getElementById('wm2-regenerate');
-    if (regenBtn) {
-      const regenDefaultHTML = regenBtn.innerHTML;
-      let regenArmed = false;
-      let regenArmTimer = null;
-      const canRegenerateWeek = (() => {
-        try {
-          const data = window.weekMenuData || {};
-          const weekStartISO = regenBtn.dataset.weekStart || data.weekStartISO || '';
-          const todayISO = data.todayISO || new Date().toISOString();
-          if (!weekStartISO) return false;
-          const weekStart = new Date(weekStartISO);
-          const today = new Date(todayISO);
-          if (Number.isNaN(weekStart.getTime()) || Number.isNaN(today.getTime())) return false;
-          const todayWeekStart = new Date(today);
-          const dow = todayWeekStart.getDay(); // 0..6, Sun..Sat
-          const offset = (dow + 6) % 7; // Monday -> 0
-          todayWeekStart.setHours(0, 0, 0, 0);
-          todayWeekStart.setDate(todayWeekStart.getDate() - offset);
-          return weekStart.getTime() > todayWeekStart.getTime();
-        } catch (_) {
-          return false;
-        }
-      })();
-      if (!canRegenerateWeek) {
-        regenBtn.disabled = true;
-        regenBtn.classList.add('opacity-50', 'cursor-not-allowed');
-        regenBtn.title = '現在の週・過去の週は再提案できません';
-      }
-      regenBtn.addEventListener('click', async () => {
-        if (regenBtn.disabled) return;
-        if (!regenArmed) {
-          regenArmed = true;
-          if (regenArmTimer) clearTimeout(regenArmTimer);
-          regenArmTimer = setTimeout(() => { regenArmed = false; }, 2000);
-          return;
-        }
-        regenArmed = false;
-        if (regenArmTimer) { clearTimeout(regenArmTimer); regenArmTimer = null; }
-        const ok = window.confirm('1週間のメニューを再提案します。よろしいですか？');
-        if (!ok) return;
-        const groupId = regenBtn.dataset.groupId || (window.weekMenuData && window.weekMenuData.currentGroupId) || '';
-        const weekStartISO = regenBtn.dataset.weekStart || (window.weekMenuData && window.weekMenuData.weekStartISO) || '';
-        if (!groupId || !weekStartISO) {
-          alert('再提案に必要な情報が不足しています。');
-          return;
-        }
-        regenBtn.disabled = true;
-        regenBtn.classList.add('opacity-70', 'cursor-not-allowed');
-        regenBtn.innerHTML = '再提案中...';
-        try {
-          const res = await fetch('/users/week-menu/regenerate', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ groupId, weekStart: weekStartISO })
-          });
-          if (!res.ok) {
-            const json = await res.json().catch(() => null);
-            throw new Error((json && json.error) ? json.error : 'failed');
-          }
-          window.location.reload();
-        } catch (e) {
-          alert((e && e.message && e.message !== 'failed')
-            ? e.message
-            : 'メニューの再提案に失敗しました。時間をおいて再度お試しください。');
-          regenBtn.disabled = false;
-          regenBtn.classList.remove('opacity-70', 'cursor-not-allowed');
-          regenBtn.innerHTML = regenDefaultHTML;
-        }
-      });
-    }
 
     // Default to supplies mode when query param show=supplies
     try {

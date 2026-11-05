@@ -130,6 +130,8 @@ const weeklyMenuPlanSchema = new Schema({
   description: {
     type: String
   },
+  // Server-owned audit snapshot. Valid only while the day-plan fingerprint matches.
+  aiProposal: { type: Schema.Types.Mixed, default: null },
   dayPlans: {
     type: [dayPlanSchema],
     validate: {

@@ -32,6 +32,7 @@ import path from 'path';
 import ejs from 'ejs';
 import nodemailer from 'nodemailer';
 import dotenv from 'dotenv';
+import createAiWeekMenuRouter, { nutritionPlanFingerprint } from './aiWeekMenu.js';
 
 
 dotenv.config({ path: path.resolve(process.cwd(), '.env') });
@@ -39,6 +40,10 @@ dotenv.config({ path: path.resolve(process.cwd(), '.env') });
 const __dirname = path.resolve();
 
 const router = express.Router();
+const aiWeekMenuRouter = createAiWeekMenuRouter();
+router.use('/users/week-menu/ai', aiWeekMenuRouter);
+router.use('/users/ai-menu', aiWeekMenuRouter);
+router.get('/users/ai-menu-settings', isLoggedIn, (req, res) => res.render('users/aiMenuSettings'));
 
 const EMAIL_VERIFICATION_TTL_MS = 24 * 60 * 60 * 1000;
 const hashVerificationToken = (token) => crypto.createHash('sha256').update(token).digest('hex');
@@ -3069,6 +3074,14 @@ router.post('/users/week-menu/apply-template', isLoggedIn, async (req, res) => {
       return res.status(403).json({ error: 'このグループに対する権限がありません。' });
     }
 
+    if (req.body.replacePlanId) {
+      if (!mongoose.isValidObjectId(req.body.replacePlanId) || parsedWeekStart <= startOfWeek(new Date())) {
+        return res.status(400).json({ error: '現在の週・過去の週は再提案できません。' });
+      }
+      const target = await WeeklyMenuPlan.exists({ _id: req.body.replacePlanId, group: groupId, weekStart: parsedWeekStart });
+      if (!target) return res.status(409).json({ error: '対象のPLANが変更されています。画面を再読み込みしてください。' });
+    }
+
     const template = await WeeklyMenuTemplate.findById(templateId).lean();
     if (!template) return res.status(404).json({ error: 'モデルPLANが見つかりません。' });
     if (String(template.group) !== String(groupId) || !userCanAccessGroup(userGroups, template.group) || String(template.createdBy) !== String(req.user._id)) {
@@ -3084,7 +3097,7 @@ router.post('/users/week-menu/apply-template', isLoggedIn, async (req, res) => {
     }));
 
     const plan = await WeeklyMenuPlan.findOneAndUpdate(
-      { group: groupId, weekStart: parsedWeekStart },
+      { group: groupId, weekStart: parsedWeekStart, ...(req.body.replacePlanId ? { _id: req.body.replacePlanId } : {}) },
       {
         $set: {
           weekStart: parsedWeekStart,
@@ -3092,13 +3105,15 @@ router.post('/users/week-menu/apply-template', isLoggedIn, async (req, res) => {
           title: template.title || '',
           description: template.description || '',
           dayPlans,
-          dayComments
+          dayComments,
+          aiProposal: null
         },
         $setOnInsert: { group: groupId, createdBy: req.user._id }
       },
-      { new: true, upsert: true, runValidators: true, setDefaultsOnInsert: true }
+      { new: true, upsert: !req.body.replacePlanId, runValidators: true, setDefaultsOnInsert: true }
     );
 
+    if (!plan) return res.status(409).json({ error: '対象のPLANが変更されています。画面を再読み込みしてください。' });
     return res.json({ success: true, planId: plan._id });
   } catch (err) {
     console.error('モデルPLAN反映エラー:', err);
@@ -3329,6 +3344,12 @@ router.get('/users/week-menu', isLoggedIn, async (req, res, next) => {
     } catch (e) {
       weekMenuSettings = normalizeWeekMenuSettings({});
       wantedIngredients = [];
+    }
+
+    // AI targets are verified for the canonical Monday–Sunday plan, so display
+    // those same seven days rather than substituting the previous week's Sunday.
+    if (existingPlan?.aiProposal) {
+      weekMenuSettings = { ...weekMenuSettings, calendarWeekStart: 'monday' };
     }
 
     let groupSize = 1;
@@ -3829,7 +3850,9 @@ router.get('/users/week-menu', isLoggedIn, async (req, res, next) => {
     modelPlanIsPublic,
     modelPlanPublicScope,
     shouldPromptPlanSource,
-    modelPlanChoices
+    modelPlanChoices,
+    aiProposal: existingPlan?.aiProposal && existingPlan.aiProposal.fingerprint === nutritionPlanFingerprint(existingPlan.dayPlans)
+      ? existingPlan.aiProposal : null
 	});
   
   } catch (err) {
@@ -5402,6 +5425,9 @@ router.post('/users/week-menu/regenerate', isLoggedIn, async (req, res) => {
     if (!groupId || !mongoose.Types.ObjectId.isValid(groupId)) {
       return res.status(400).json({ error: 'グループIDが不正です。' });
     }
+    if (req.body.replacePlanId && !mongoose.isValidObjectId(req.body.replacePlanId)) {
+      return res.status(400).json({ error: '再提案するPLANのIDが不正です。' });
+    }
     if (!weekStart) {
       return res.status(400).json({ error: '週の開始日が指定されていません。' });
     }
@@ -5552,16 +5578,18 @@ router.post('/users/week-menu/regenerate', isLoggedIn, async (req, res) => {
       weekEnd,
       title: '',
       description: '',
+      aiProposal: null,
       dayPlans
     };
 
     const updated = await WeeklyMenuPlan.findOneAndUpdate(
-      { group: groupId, weekStart: baseWeekStart },
+      { group: groupId, weekStart: baseWeekStart, ...(req.body.replacePlanId ? { _id: req.body.replacePlanId } : {}) },
       { $set: updatePayload },
-      { new: true, upsert: true, runValidators: true, setDefaultsOnInsert: true }
+      { new: true, upsert: !req.body.replacePlanId, runValidators: true, setDefaultsOnInsert: true }
     );
 
-    return res.json({ success: true, planId: updated?._id });
+    if (!updated) return res.status(409).json({ error: '対象のPLANが変更されています。画面を再読み込みしてください。' });
+    return res.json({ success: true, planId: updated._id });
   } catch (err) {
     console.error('週次メニュー再提案エラー:', err);
     return res.status(500).json({ error: '週次メニューを再提案できませんでした。' });

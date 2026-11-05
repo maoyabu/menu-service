@@ -1,0 +1,41 @@
+<form data-settings-only="<%= typeof settingsOnly !== 'undefined' && settingsOnly ? 'true' : 'false' %>" id="wm2-ai-form" class="rounded-xl border border-emerald-200 bg-emerald-50 p-4 space-y-3">
+  <h4 class="text-sm font-bold text-emerald-900">AIによる提案</h4>
+  <p class="text-xs text-gray-700">要望に合う月〜日の7日分の朝・昼・夕食を提案します。AIで作成した週は月曜始まりで表示します。確認してからPLANに反映できます。</p>
+  <label class="block text-xs font-semibold">共通の要望（任意）
+    <textarea name="preference" maxlength="2000" rows="3" class="mt-1 w-full rounded border p-2 text-sm" placeholder="脂質を控えめにし、魚や野菜を取り入れてください"></textarea>
+  </label>
+  <% for (const [meal, label, example] of [
+    ['breakfast', '朝食', 'パン中心で、短時間で用意できる食事'],
+    ['lunch', '昼食', 'お弁当にしやすいメニュー'],
+    ['dinner', '夕食', '脂質を控えて、魚と野菜を取り入れたい']
+  ]) { %>
+    <label class="block text-xs font-semibold"><%= label %>への要望
+      <textarea name="<%= meal %>Preference" maxlength="2000" rows="3" class="mt-1 w-full rounded border p-2 text-sm" placeholder="<%= example %>"></textarea>
+    </label>
+  <% } %>
+  <p class="text-xs text-gray-600">共通または朝昼夕いずれかの要望を入力してください。空欄の食事は共通の要望だけで提案します。</p>
+  <% if (typeof settingsOnly === 'undefined' || !settingsOnly) { %><a href="/users/ai-menu-settings" class="block text-xs text-emerald-800 underline">登録済みの要望を確認・編集</a><% } %>
+  <label class="block text-xs font-semibold">提案方法
+    <select name="mode" class="mt-1 w-full rounded border bg-white p-2 text-sm">
+      <option value="preference">要望重視（料理名・食材から判断）</option>
+      <option value="strict">栄養目標を厳密に検証</option>
+    </select>
+  </label>
+  <p class="text-xs text-gray-600">要望だけでも提案できます。栄養目標は任意の参考値（1人・1日分）です。厳密に検証する場合はカロリー範囲を指定してください。</p>
+  <div class="grid grid-cols-2 gap-2 text-xs">
+    <% for (const field of [
+      ['energyMin', 'カロリー下限 (kcal)', 10000], ['energyMax', 'カロリー上限 (kcal)', 10000],
+      ['lipidMax', '脂質上限 (g)', 2000], ['proteinMin', 'たんぱく質下限 (g)', 2000],
+      ['carbohydrateMax', '炭水化物上限 (g)', 2000]
+    ]) { %>
+      <label><%= field[1] %><input type="number" name="<%= field[0] %>" min="0" max="<%= field[2] %>" step="0.1" class="mt-1 w-full rounded border p-2"></label>
+    <% } %>
+  </div>
+  <p class="text-xs text-gray-600">要望重視では、栄養値が未登録の料理も名前・食材・調理法から判断します。栄養値は計算できるものだけ表示し、数値目標の達成は保証しません。厳密な検証ではデータが揃う料理に限定します。</p>
+  <p class="text-xs text-gray-600">要望と候補料理の情報をOpenAIに送信します。個人のプロフィールは送信しません。</p>
+  <p id="wm2-ai-status" class="text-xs text-gray-700" role="status" aria-live="polite"></p>
+  <div class="flex flex-wrap gap-2">
+    <button type="button" id="wm2-ai-save-settings" class="rounded border bg-white px-3 py-2 text-xs">要望・目標を登録</button>
+    <button type="submit" <%= typeof settingsOnly !== 'undefined' && settingsOnly ? 'hidden' : '' %> class="rounded bg-emerald-700 px-3 py-2 text-xs font-bold text-white">AIで提案する</button>
+  </div>
+</form>

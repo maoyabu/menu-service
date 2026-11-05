@@ -3,6 +3,7 @@ import fs from 'fs';
 import path, { dirname } from 'path';
 import csv from 'csv-parser';
 import Ingredient from '../models/ingredients.js';
+import { numericNutrition } from '../utils/menuNutrition.js';
 import Seasoning from '../models/seasonings.js';
 
 import { fileURLToPath } from 'url';
@@ -40,11 +41,11 @@ const ingredientDocs = ingredients.map(row => ({
   classification: row['classification'],
   ingredient: row['ingredient'],
   yomi: row['yomi'],
-  energy: parseFloat(row['energy']) || null,
-  water: parseFloat(row['water']) || null,
-  protein: parseFloat(row['protein']) || null,
-  lipid: parseFloat(row['lipid']) || null,
-  carbohydrate: parseFloat(row['carbohydrate']) || null,
+  energy: numericNutrition(row['energy']),
+  water: numericNutrition(row['water']),
+  protein: numericNutrition(row['protein']),
+  lipid: numericNutrition(row['lipid']),
+  carbohydrate: numericNutrition(row['carbohydrate']),
   unit: row['unit']?.trim() ? row['unit'].split(',') : []
 }));
 
@@ -52,11 +53,11 @@ const seasoningDocs = seasonings.map(row => ({
   classification: row['classification'],
   seasoning: row['seasoning'],
   yomi: row['yomi'],
-  energy: parseFloat(row['energy']) || null,
-  water: parseFloat(row['water']) || null,
-  protein: parseFloat(row['protein']) || null,
-  lipid: parseFloat(row['lipid']) || null,
-  carbohydrate: parseFloat(row['carbohydrate']) || null,
+  energy: numericNutrition(row['energy']),
+  water: numericNutrition(row['water']),
+  protein: numericNutrition(row['protein']),
+  lipid: numericNutrition(row['lipid']),
+  carbohydrate: numericNutrition(row['carbohydrate']),
   unit: row['unit']?.trim() ? row['unit'].split(',') : []
 }));
 

@@ -24,19 +24,19 @@ const seasoningSchema = new mongoose.Schema({
         type: String
     },
     energy: {
-        type: String
+        type: Number
     },
     water: {
-        type: String
+        type: Number
     },
     protein: {
-        type: String
+        type: Number
     },
     lipid: {
-        type: String
+        type: Number
     },
     carbohydrate: {
-        type: String
+        type: Number
     },
     unit: {
         type: [String]  // 例: ['g', 'ml']

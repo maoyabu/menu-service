@@ -27,23 +27,23 @@
       </div>
       <div>
         <label class="block mb-1 text-sm font-bold">エネルギー (kcal)</label>
-        <input type="number" step="any" name="energy" class="w-full border rounded-md px-3 py-2 bg-gray-50" value="<%= ingredient.energy || '' %>">
+        <input type="number" step="any" name="energy" class="w-full border rounded-md px-3 py-2 bg-gray-50" value="<%= ingredient.energy ?? '' %>">
       </div>
       <div>
         <label class="block mb-1 text-sm font-bold">水分 (%)</label>
-        <input type="number" step="any" name="water" class="w-full border rounded-md px-3 py-2 bg-gray-50" value="<%= ingredient.water || '' %>">
+        <input type="number" step="any" name="water" class="w-full border rounded-md px-3 py-2 bg-gray-50" value="<%= ingredient.water ?? '' %>">
       </div>
       <div>
         <label class="block mb-1 text-sm font-bold">たんぱく質 (%)</label>
-        <input type="number" step="any" name="protein" class="w-full border rounded-md px-3 py-2 bg-gray-50" value="<%= ingredient.protein || '' %>">
+        <input type="number" step="any" name="protein" class="w-full border rounded-md px-3 py-2 bg-gray-50" value="<%= ingredient.protein ?? '' %>">
       </div>
       <div>
         <label class="block mb-1 text-sm font-bold">脂質 (%)</label>
-        <input type="number" step="any" name="lipid" class="w-full border rounded-md px-3 py-2 bg-gray-50" value="<%= ingredient.lipid || '' %>">
+        <input type="number" step="any" name="lipid" class="w-full border rounded-md px-3 py-2 bg-gray-50" value="<%= ingredient.lipid ?? '' %>">
       </div>
       <div>
         <label class="block mb-1 text-sm font-bold">炭水化物 (%)</label>
-        <input type="number" step="any" name="carbohydrate" class="w-full border rounded-md px-3 py-2 bg-gray-50" value="<%= ingredient.carbohydrate || '' %>">
+        <input type="number" step="any" name="carbohydrate" class="w-full border rounded-md px-3 py-2 bg-gray-50" value="<%= ingredient.carbohydrate ?? '' %>">
       </div>
       <div>
         <label class="block mb-1 text-sm font-bold">WIKIリンク</label>

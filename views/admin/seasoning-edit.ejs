@@ -29,23 +29,23 @@
       </div>
       <div>
         <label class="block mb-1 text-sm font-bold">エネルギー (kcal)</label>
-        <input type="number" name="energy" value="<%= seasoning.energy || '' %>" class="w-full border rounded-md px-3 py-2 bg-gray-50">
+        <input type="number" name="energy" value="<%= seasoning.energy ?? '' %>" class="w-full border rounded-md px-3 py-2 bg-gray-50">
       </div>
       <div>
         <label class="block mb-1 text-sm font-bold">水分 (g)</label>
-        <input type="number" step="0.1" name="water" value="<%= seasoning.water || '' %>" class="w-full border rounded-md px-3 py-2 bg-gray-50">
+        <input type="number" step="0.1" name="water" value="<%= seasoning.water ?? '' %>" class="w-full border rounded-md px-3 py-2 bg-gray-50">
       </div>
       <div>
         <label class="block mb-1 text-sm font-bold">たんぱく質 (g)</label>
-        <input type="number" step="0.1" name="protein" value="<%= seasoning.protein || '' %>" class="w-full border rounded-md px-3 py-2 bg-gray-50">
+        <input type="number" step="0.1" name="protein" value="<%= seasoning.protein ?? '' %>" class="w-full border rounded-md px-3 py-2 bg-gray-50">
       </div>
       <div>
         <label class="block mb-1 text-sm font-bold">脂質 (g)</label>
-        <input type="number" step="0.1" name="lipid" value="<%= seasoning.lipid || '' %>" class="w-full border rounded-md px-3 py-2 bg-gray-50">
+        <input type="number" step="0.1" name="lipid" value="<%= seasoning.lipid ?? '' %>" class="w-full border rounded-md px-3 py-2 bg-gray-50">
       </div>
       <div>
         <label class="block mb-1 text-sm font-bold">炭水化物 (g)</label>
-        <input type="number" step="0.1" name="carbohydrate" value="<%= seasoning.carbohydrate || '' %>" class="w-full border rounded-md px-3 py-2 bg-gray-50">
+        <input type="number" step="0.1" name="carbohydrate" value="<%= seasoning.carbohydrate ?? '' %>" class="w-full border rounded-md px-3 py-2 bg-gray-50">
       </div>
       <div>
         <label class="block mb-1 text-sm font-bold">WIKIリンク</label>

@@ -1,0 +1,16 @@
+<style>
+  #wm2-preparing { border: 0; border-radius: 1rem; padding: 2rem; max-width: min(90vw, 28rem); text-align: center; color: #1f2937; }
+  #wm2-preparing::backdrop { background: rgb(0 0 0 / 45%); }
+  .wm2-preparing-gear { width: 3rem; height: 3rem; margin: 0 auto 1rem; color: #2563eb; animation: wm2-gear-spin 3s linear infinite; }
+  @keyframes wm2-gear-spin { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .wm2-preparing-gear { animation: none; } }
+</style>
+<dialog id="wm2-preparing" aria-labelledby="wm2-preparing-message" aria-describedby="wm2-preparing-help" tabindex="-1">
+  <svg class="wm2-preparing-gear" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" aria-hidden="true">
+    <path d="m9 3 .5-2h5l.5 2 2 1 2-.5 2.5 4.3L20 9.5v3l1.5 1.7-2.5 4.3-2-.5-2 1-.5 2h-5L9 19l-2-1-2 .5-2.5-4.3L4 12.5v-3L2.5 7.8 5 3.5 7 4Z" transform="translate(0 1) scale(1 .95)" />
+    <circle cx="12" cy="12" r="3.5" />
+  </svg>
+  <p id="wm2-preparing-message" class="font-semibold" role="status" aria-live="polite">現在メニューを準備しています</p>
+  <p id="wm2-preparing-help" class="mt-2 text-sm text-gray-600">完了するまで、そのままお待ちください。</p>
+</dialog>
+<script src="/js/weekMenuLoading.js" defer></script>

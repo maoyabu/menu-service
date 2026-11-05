@@ -123,6 +123,22 @@ const userSchema = new mongoose.Schema({
       default: false
     }
   },
+  aiMenuSettings: {
+    mode: { type: String, enum: ['preference', 'strict'], default: 'preference' },
+    preference: { type: String, default: '', maxlength: 2000 },
+    mealPreferences: {
+      breakfast: { type: String, default: '', maxlength: 2000 },
+      lunch: { type: String, default: '', maxlength: 2000 },
+      dinner: { type: String, default: '', maxlength: 2000 }
+    },
+    targets: {
+      energyMin: { type: Number, default: null },
+      energyMax: { type: Number, default: null },
+      lipidMax: { type: Number, default: null },
+      proteinMin: { type: Number, default: null },
+      carbohydrateMax: { type: Number, default: null }
+    }
+  },
   weekMenuSettings: {
     breakfastMenus: {
       type: [String],

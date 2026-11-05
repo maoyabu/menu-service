@@ -2367,6 +2367,7 @@
       window.weekMenuAPI = window.weekMenuAPI || {};
       window.weekMenuAPI.saveWeekPlanSilently = saveWeekPlanSilently;
       window.weekMenuAPI.requestAutoSave = function(){
+        document.getElementById('wm2-ai-saved-summary')?.remove();
         if (__autoSaveTimer) { try { clearTimeout(__autoSaveTimer); } catch(_) {} }
         __autoSaveTimer = setTimeout(saveWeekPlanSilently, 400);
       };
