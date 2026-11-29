@@ -67,6 +67,7 @@
   <!-- Lucide Icons (dynamic fetch) -->
 </head>
 <body class="min-h-screen flex flex-col bg-gray-50 text-gray-900 font-sans">
+    <%- include('../partials/maintenance-notice') %>
     <% if (!(typeof hideHeader !== 'undefined' && hideHeader)) { %>
       <%- include('../partials/admin-header') %>
       <%- include('../partials/hamburger-menu') %>

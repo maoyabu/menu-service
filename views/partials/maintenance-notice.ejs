@@ -1,0 +1,8 @@
+<%# メンテナンス告知（2026/12/1 DB分離作業）。2026/12/2 1:00（日本時間）を過ぎると自動で表示されなくなる。 %>
+<% if (Date.now() < Date.parse('2026-12-02T01:00:00+09:00')) { %>
+<div role="status" style="background:#fff4e5;border-bottom:1px solid #f5c27a;color:#7a4100;font-size:14px;line-height:1.6;padding:10px 16px;text-align:center;font-family:inherit;">
+  <strong>【メンテナンスのお知らせ】</strong>
+  2026年12月1日（火）23:00〜24:00頃（日本時間）、システム更新のためサービスを一時停止します。作業中はご利用いただけません。
+  <span style="display:block;font-size:13px;margin-top:2px;">作業後は「まちの伝言板（町内会）」のアカウントが本サービスとは別の管理になります。ログインIDとパスワードはそのまま使えますが、パスワード変更などは各サービスで個別に行ってください。</span>
+</div>
+<% } %>
