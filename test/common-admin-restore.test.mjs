@@ -8,15 +8,16 @@ import unzipper from 'unzipper';
 import AdmZip from 'adm-zip';
 import os from 'node:os';
 import { isBackupCollection } from '../utils/commonAdminBackupStorage.js';
+import { isChounaikaiCollection } from '../utils/chounaikaiCollections.js';
 
 // Evaluate only the restore routine: never start the server or connect to a DB.
 const source = await fs.readFile(new URL('../routes/commonAdmin.js', import.meta.url), 'utf8');
 const restoreSource = source.slice(source.indexOf('const sessionCollectionNames ='), source.indexOf("app.get('/api/backups'"));
-const sessions = ['sessions', 'chounaikai_sessions'];
+const sessions = ['sessions'];
 const fixture = (contents, { failInsert = false, actualZip = false } = {}) => {
 	const data = new Map([...sessions.map(name => [name, [{ oldSession: true }]]), ['users', [{ oldUser: true }]]]);
 	const writes = [];
-	const context = vm.createContext({ path, EJSON, isBackupCollection, withDataOperation: async operation => operation(),
+	const context = vm.createContext({ path, EJSON, isBackupCollection, isChounaikaiCollection, withDataOperation: async operation => operation(),
 		unzipper: actualZip ? unzipper : { Open: { file: async () => ({ files: Object.entries(contents).map(([name, docs]) => ({
 			path: `${name}.json`, buffer: async () => Buffer.from(EJSON.stringify(docs))
 		})) }) } },
@@ -54,6 +55,18 @@ test('invalid backup does not delete existing data or sessions', async () => {
 	assert.deepEqual(writes, []);
 });
 
+test('pre-split backup containing chounaikai collections is rejected before any write', async () => {
+	for (const collection of ['neighborhood_associations', 'chounaikai_sessions', 'association_memberships']) {
+		const { writes, restore } = fixture({ users: [{ restored: true }], [collection]: [] });
+		await assert.rejects(restore('unused.zip'), /DB分離前のバックアップ/);
+		assert.deepEqual(writes, []);
+	}
+});
+
+test('shared collection names are not treated as chounaikai-only', () => {
+	for (const name of ['users', 'groups', 'finances', 'budgets', 'notifications', 'sessions']) assert.equal(isChounaikaiCollection(name), false);
+});
+
 test('restore rejects backup storage collections before deleting any application data', async () => {
 	for (const collection of ['commonAdminBackups.files', 'commonAdminBackups.chunks', 'commonAdminBackupLog']) {
 		const { writes, restore } = fixture({ users: [], [collection]: [] });
@@ -65,7 +78,7 @@ test('restore rejects backup storage collections before deleting any application
 test('session invalidation precedes user replacement even if insertion fails', async () => {
 	const { data, writes, restore } = fixture({ users: [{ restored: true }] }, { failInsert: true });
 	await assert.rejects(restore('unused.zip'), /insert failed/);
-	assert.deepEqual(writes.slice(0, 2), sessions);
+	assert.deepEqual(writes.slice(0, sessions.length), sessions);
 	for (const name of sessions) assert.equal(data.get(name).length, 0);
 });
 

@@ -77,6 +77,7 @@ const retentionFixture = ({ fail = false } = {}) => {
     pruneBackups: async () => { events.push('prune'); removed.push('/backups/backup-old.zip', '/backups/backup-older.zip'); },
     persistentBackups: () => false,
     isBackupCollection: () => false,
+    isChounaikaiCollection: () => false,
   };
   // Replace only stream construction so the actual completion/deletion ordering runs.
   const executable = createBackupSource.replace("(await import('node:fs')).createWriteStream(target)", 'makeOutput()');

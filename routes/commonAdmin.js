@@ -11,7 +11,7 @@ import unzipper from 'unzipper';
 import fsSync from 'node:fs';
 import { EJSON } from 'bson';
 import nodemailer from 'nodemailer';
-import { fetchNeighborhoodRoles } from '../utils/commonAdminRoles.js';
+import { isChounaikaiCollection } from '../utils/chounaikaiCollections.js';
 import { persistentBackups, isBackupCollection, readPersistentBackupLog, writePersistentBackupLog,
   persistBackup, prunePersistentBackups, prunePersistentBackupLog, deletePersistentBackup, downloadPersistentBackup } from '../utils/commonAdminBackupStorage.js';
 import { startDailyBackupScheduler } from '../utils/commonAdminBackupScheduler.js';
@@ -168,20 +168,19 @@ const toUserView = (user, groups) => {
 };
 
 const fetchUsers = async () => {
-	const [users, groups, neighborhoodRoles] = await Promise.all([
+	const [users, groups] = await Promise.all([
 		usersCollection().find({}).sort({ lastAccessAt: -1, displayname: 1, username: 1 }).toArray(),
-		groupsCollection().find({}).sort({ group_name: 1 }).toArray(),
-		fetchNeighborhoodRoles(mongoose.connection.db)
+		groupsCollection().find({}).sort({ group_name: 1 }).toArray()
 	]);
-	return { users: users.map((user) => toUserView(user, groups)), groups, neighborhoodRoles };
+	return { users: users.map((user) => toUserView(user, groups)), groups };
 };
 
 app.get('/api/catalog', (req, res) => res.json({ services: serviceCatalog, emails: emailCatalog }));
 
 app.get('/api/users', async (req, res, next) => {
 	try {
-		const { users, groups, neighborhoodRoles } = await fetchUsers();
-		res.json({ users, neighborhoodRoles, groups: groups.map((group) => ({ id: idString(group._id), name: group.group_name || '名称未設定' })) });
+		const { users, groups } = await fetchUsers();
+		res.json({ users, groups: groups.map((group) => ({ id: idString(group._id), name: group.group_name || '名称未設定' })) });
 	} catch (error) {
 		next(error);
 	}
@@ -456,7 +455,8 @@ const createBackup = async (trigger = 'manual') => withDataOperation(async () =>
 		archive.pipe(output);
 		archive.append(EJSON.stringify({ createdAt: new Date(), database: mongoose.connection.name, format: 'mongo-ejson-v1' }, null, 2, { relaxed: false }), { name: 'BACKUP_META.json' });
 		for (const { name } of collections) {
-			if (name.startsWith('system.') || isBackupCollection(name)) continue;
+			// 町内会（chounaikai）は別DBに分離済み。移行期間中に残っていてもバックアップに含めない。
+			if (name.startsWith('system.') || isBackupCollection(name) || isChounaikaiCollection(name)) continue;
 			const documents = await mongoose.connection.db.collection(name).find({}).toArray();
 			archive.append(EJSON.stringify(documents, null, 2, { relaxed: false }), { name: `${name}.json` });
 		}
@@ -480,7 +480,7 @@ const createBackup = async (trigger = 'manual') => withDataOperation(async () =>
 	}
 });
 
-const sessionCollectionNames = ['sessions', 'chounaikai_sessions'];
+const sessionCollectionNames = ['sessions'];
 const restoreBackup = async (filePath, { includeSessions = false } = {}) => withDataOperation(async () => {
 	const directory = await unzipper.Open.file(filePath);
 	const entries = directory.files.filter((entry) => entry.path.endsWith('.json') && entry.path !== 'BACKUP_META.json');
@@ -490,6 +490,8 @@ const restoreBackup = async (filePath, { includeSessions = false } = {}) => with
 		const collection = path.basename(entry.path, '.json');
         if (entry.path !== `${collection}.json` || !collection || collection.startsWith('system.') || collection.includes('$') || collection.includes('\0')) throw new Error('不正なコレクション名です。');
         if (isBackupCollection(collection)) throw new Error('バックアップ保存用コレクションは復元できません。');
+        // DB分離前のバックアップは users/groups/finances などに町内会のデータを含むため、丸ごと拒否する。
+        if (isChounaikaiCollection(collection)) throw new Error('町内会のデータを含むDB分離前のバックアップは復元できません。');
         if (documentsByCollection.some(item => item.collection === collection)) throw new Error('重複するコレクションです。');
 		const documents = EJSON.parse((await entry.buffer()).toString('utf8'), { relaxed: false });
 		if (!Array.isArray(documents)) throw new Error(`${collection}.json は配列ではありません。`);
@@ -676,7 +678,7 @@ const state={users:[],catalog:[],selected:null};
 const $=(selector)=>document.querySelector(selector);
 const escapeHtml=(value)=>String(value??'').replace(/[&<>"']/g,(char)=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[char]));
 const formatDate=(value)=>value?new Date(value).toLocaleDateString('ja-JP',{year:'numeric',month:'long',day:'numeric'}):'未登録';
-async function load(){try{const [users,catalog]=await Promise.all([fetch('/admin/common/api/users').then((r)=>r.json()),fetch('/admin/common/api/catalog').then((r)=>r.json())]);state.users=users.users;state.neighborhoodRoles=users.neighborhoodRoles||{};state.catalog=catalog.services;state.emails=catalog.emails;$('#service').insertAdjacentHTML('beforeend',state.catalog.map((s)=>'<option value="'+s.id+'">'+s.label+'</option>').join(''));render();}catch(error){$('#users').innerHTML='<tr><td colspan="5" class="empty">データを読み込めませんでした</td></tr>';}}
+async function load(){try{const [users,catalog]=await Promise.all([fetch('/admin/common/api/users').then((r)=>r.json()),fetch('/admin/common/api/catalog').then((r)=>r.json())]);state.users=users.users;state.catalog=catalog.services;state.emails=catalog.emails;$('#service').insertAdjacentHTML('beforeend',state.catalog.map((s)=>'<option value="'+s.id+'">'+s.label+'</option>').join(''));render();}catch(error){$('#users').innerHTML='<tr><td colspan="5" class="empty">データを読み込めませんでした</td></tr>';}}
 function filtered(){const query=$('#search').value.trim().toLowerCase(),role=$('#role').value,service=$('#service').value;return state.users.filter((user)=>{const hay=[user.displayName,user.username,user.email,...user.groups.map((g)=>g.name)].join(' ').toLowerCase();return(!query||hay.includes(query))&&(!role||(role==='admin'?user.isAdmin:user.isPlanner))&&(!service||user.services[service]);});}
 function render(){const users=filtered();$('#count').textContent=users.length+' 名 / 全 '+state.users.length+' 名';$('#users').innerHTML=users.map((user)=>'<tr class="'+(user.active?'':'inactive')+'" data-id="'+user.id+'"><td><span class="name">'+escapeHtml(user.displayName)+'</span><span class="sub">'+escapeHtml(user.username)+' ・ '+escapeHtml(user.email)+'</span></td><td>'+user.groups.map((g)=>'<span class="badge">'+escapeHtml(g.name)+'</span>').join('')+'</td><td><span class="role '+(user.isAdmin?'on':'off')+'" title="管理者">♟</span><span class="role '+(user.isPlanner?'on':'off')+'" title="Planner">◈</span></td><td>'+state.catalog.map((s)=>'<span class="service-dot '+(user.services[s.id]?'on':'off')+'" title="'+s.label+'"></span>').join('')+'</td><td>'+(user.active?'有効':'無効')+'</td></tr>').join('')||'<tr><td colspan="5" class="empty">条件に一致するユーザーはいません</td></tr>';document.querySelectorAll('#users tr[data-id]').forEach((row)=>row.addEventListener('click',()=>openDetail(row.dataset.id)));}
 function toggle(label,checked,attrs){return '<div class="toggle-row"><span>'+label+'</span><input class="toggle" type="checkbox" '+(checked?'checked':'')+' '+attrs+'></div>';}
@@ -684,7 +686,7 @@ function openDetail(id){const user=state.users.find((item)=>item.id===id);if(!us
 async function saveDetail(){const button=$('#detail .save'),user=state.selected;button.disabled=true;const groups={};document.querySelectorAll('[data-group]').forEach((input)=>{groups[input.dataset.group]??={};groups[input.dataset.group][input.dataset.service]=input.checked;});const body={isAdmin:document.querySelector('[data-user-toggle="isAdmin"]').checked,isPlanner:document.querySelector('[data-user-toggle="isPlanner"]').checked,mail:Object.fromEntries([...document.querySelectorAll('[data-mail]')].map((input)=>[input.dataset.mail,input.checked])),groups};try{const response=await fetch('/admin/common/api/users/'+user.id,{method:'PUT',headers:{'content-type':'application/json'},body:JSON.stringify(body)});const result=await response.json();if(!response.ok)throw new Error(result.error);state.users=state.users.map((item)=>item.id===result.id?result:item);render();openDetail(result.id);showToast('変更を保存しました');}catch(error){showToast(error.message);}finally{button.disabled=false;}}
 function showToast(message){const toast=$('#toast');toast.textContent=message;toast.classList.add('show');setTimeout(()=>toast.classList.remove('show'),2400);}
 const serviceIcons={allaboutme:'♙',finance:'▣',assets:'◇',message:'✉',plan:'▣',stock:'◇',packing:'▤',board:'▱'};
-function roleTabs(user){return '<span class="role-tabs">'+(user.isAdmin?'<span class="role-tab role-admin">管理者</span>':'')+(user.isPlanner?'<span class="role-tab role-planner">Planner</span>':'')+(state.neighborhoodRoles?.[user.id]||[]).map(role=>'<span class="role-tab role-neighborhood" title="'+escapeHtml(role.associationName)+'">町内会：'+escapeHtml(role.name)+'</span>').join('')+'</span>';}
+function roleTabs(user){return '<span class="role-tabs">'+(user.isAdmin?'<span class="role-tab role-admin">管理者</span>':'')+(user.isPlanner?'<span class="role-tab role-planner">Planner</span>':'')+'</span>';}
 function compactDetails(label,content){return '<details class="list-details"><summary>'+label+'</summary><div class="list-details-content">'+content+'</div></details>';}
 const renderTable=render;render=()=>{renderTable();const users=filtered();const header=document.querySelector('.user-table thead tr');header.innerHTML='<th>ユーザー・権限</th><th>所属グループ</th><th>利用サービス</th><th>状態</th><th class="last-access-header">最終アクセス日時</th>';document.querySelectorAll('#users tr[data-id]').forEach((row,index)=>{const user=users[index];if(!user)return;const enabledServices=state.catalog.filter(service=>user.services[service.id]);row.children[0].innerHTML='<div class="user-id-line"><button type="button" class="user-profile-trigger" aria-label="ID '+escapeHtml(user.username)+' の詳細を表示">'+escapeHtml(user.username)+'</button>'+roleTabs(user)+'</div>';row.children[1].innerHTML=compactDetails(user.groups.length+' グループ',user.groups.map(group=>'<span class="badge">'+escapeHtml(group.name)+'</span>').join('')||'所属グループはありません');row.children[2].innerHTML=compactDetails(enabledServices.length+' サービス',enabledServices.map(service=>'<span class="service-name enabled"><span class="service-symbol">'+serviceIcons[service.id]+'</span>'+escapeHtml(service.label)+'</span>').join('')||'利用サービスはありません');row.children[3].textContent=user.active?'有効':'無効';row.children[4].className='last-access';row.children[4].textContent=formatDate(user.lastAccessAt);row.querySelectorAll('.list-details').forEach(details=>details.addEventListener('click',event=>event.stopPropagation()));});};
 const originalOpenDetail=openDetail;openDetail=(id)=>{originalOpenDetail(id);const modal=$('#detail');const user=state.selected;modal.querySelector('.detail-head').insertAdjacentHTML('afterend',roleTabs(user));modal.querySelector('.eyebrow').textContent='プロフィール詳細';modal.querySelectorAll('.section-title')[0].textContent='権限と状態';modal.querySelectorAll('.section-title')[1].textContent='グループ別利用サービス';modal.querySelectorAll('.section-title')[2].textContent='サービスごとのメール送信';modal.querySelectorAll('[data-group],[data-mail]').forEach((input)=>{const serviceId=input.dataset.service;const label=input.parentElement.querySelector('span');if(label&&serviceId)label.innerHTML='<span class="detail-service-icon">'+serviceIcons[serviceId]+'</span>'+state.catalog.find((service)=>service.id===serviceId)?.label;});modal.querySelectorAll('.group-block').forEach((group,index)=>{group.classList.add('service-chip-group');if(user?.groups?.[index]?.owner){group.insertAdjacentHTML('afterbegin','<div class="owner-note">マスター管理者として設定できます</div>');}});};
