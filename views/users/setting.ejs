@@ -1,3 +1,32 @@
+<style>
+  .settings-page { font-size: 14px; color: #111827; }
+  .settings-page .settings-page-heading { padding: 0; background: transparent; text-align: left; }
+  .settings-page .settings-page-heading h1 { margin: 0; padding: 0; background: transparent; color: #111827; font-size: 24px; font-weight: 600; line-height: 32px; text-align: left; }
+  .settings-page .settings-page-heading p { margin: 0; color: #6b7280; font-size: 14px; line-height: 22px; }
+  .settings-sidebar { border-right: 1px solid #e5e7eb; padding: 12px; }
+  .settings-sidebar nav { gap: 4px; }
+  .settings-sidebar [data-settings-tab-button], .settings-sidebar [aria-disabled] { padding: 12px; border: 0; border-radius: 6px; font-size: 14px; font-weight: 500; }
+  .settings-sidebar [aria-selected="true"] { background: #eff6ff; color: #1d4ed8; }
+  .settings-page :is(h2, h3, h4) { background: transparent; text-align: left; }
+  .settings-content h2 { font-size: 20px; line-height: 28px; }
+  .settings-content h3 { font-size: 18px; line-height: 28px; }
+  .settings-content :is(input:not([type="checkbox"]):not([type="radio"]):not([type="file"]), select) { min-width: 0; border-radius: 6px; font-size: 14px; }
+  .settings-content :is(input[type="checkbox"], input[type="radio"]) { accent-color: #2563eb; }
+  .settings-content button { border-radius: 6px; font-size: 14px; }
+  .settings-page :is(button, a, input, select):focus-visible { outline: 2px solid #2563eb; outline-offset: 3px; }
+  .settings-content :is(p, a, label) { overflow-wrap: anywhere; }
+  @media (max-width: 1023px) {
+    .settings-sidebar { border-right: 0; border-bottom: 1px solid #e5e7eb; }
+    .settings-sidebar nav { flex-wrap: wrap; }
+  }
+  @media (max-width: 640px) {
+    .settings-content { padding: 20px 16px; }
+    .settings-sidebar { padding: 8px; }
+    .settings-sidebar [data-settings-tab-button], .settings-sidebar [aria-disabled] { padding: 10px 8px; }
+    .settings-sidebar .inline-flex { gap: 6px; }
+  }
+</style>
+
 <%
   const profile = settingsUser || {};
   const services = profile.services || {};
@@ -7,7 +36,7 @@
   const defaultGroupRef = (typeof defaultGroupId !== 'undefined' && defaultGroupId) ? String(defaultGroupId) : '';
 %>
 
-<section class="max-w-6xl mx-auto py-10 space-y-10">
+<section class="settings-page max-w-6xl mx-auto py-8 space-y-6">
   <form id="avatar-upload-form" action="/settings/upload-avatar" method="POST" enctype="multipart/form-data" class="hidden">
     <input
       type="file"
@@ -18,15 +47,15 @@
       class="hidden"
     />
   </form>
-  <header class="flex flex-col gap-2">
-    <h1 class="text-3xl font-bold text-gray-900">アプリ設定</h1>
-    <p class="text-sm text-gray-600">プロフィールや参加グループ、連携サービスを管理します。</p>
+  <header class="settings-page-heading flex flex-col gap-2">
+    <h1 class="text-2xl font-semibold text-gray-900">アプリ設定</h1>
+    <p class="text-sm text-gray-600">プロフィールや参加グループ、アカウント情報を管理します。</p>
   </header>
 
-  <div class="bg-white rounded-3xl shadow border border-gray-100 overflow-hidden" data-settings-tabs>
+  <div class="settings-card bg-white rounded-xl shadow-sm border border-gray-200 overflow-hidden" data-settings-tabs>
     <div class="flex flex-col lg:flex-row">
-      <aside class="w-full lg:w-64 bg-gray-50 border-r border-gray-100">
-        <nav class="flex lg:flex-col">
+      <aside class="settings-sidebar w-full lg:w-56 bg-gray-50">
+        <nav class="flex lg:flex-col" aria-label="設定メニュー">
           <button
             type="button"
             data-settings-tab-button="profile"
@@ -62,7 +91,7 @@
         </nav>
       </aside>
 
-      <main class="flex-1 p-8 space-y-8">
+      <div class="settings-content flex-1 min-w-0 p-6 space-y-8">
         <section data-settings-tab-panel="profile" class="<%= defaultTab === 'profile' ? '' : 'hidden' %> space-y-8">
           <div class="space-y-6">
             <header>
@@ -121,7 +150,7 @@
                     id="displayname"
                     name="displayname"
                     value="<%= profile.displayname || '' %>"
-                    class="mt-2 w-full border border-gray-300 px-4 py-3 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-400"
+                    class="mt-2 w-full border border-gray-300 px-4 py-3 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-200"
                   />
                 </div>
 
@@ -133,7 +162,7 @@
                     name="email"
                     value="<%= profile.email || '' %>"
                     required
-                    class="mt-2 w-full border border-gray-300 px-4 py-3 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-400"
+                    class="mt-2 w-full border border-gray-300 px-4 py-3 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-200"
                   />
                 </div>
 
@@ -144,7 +173,7 @@
                     id="birth_date"
                     name="birth_date"
                     value="<%= profile.birth_date ? new Date(profile.birth_date).toISOString().substring(0, 10) : '' %>"
-                    class="mt-2 w-full border border-gray-300 px-4 py-3 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-400"
+                    class="mt-2 w-full border border-gray-300 px-4 py-3 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-200"
                   />
                 </div>
 
@@ -153,7 +182,7 @@
                   <select
                     id="sex"
                     name="sex"
-                    class="mt-2 w-full border border-gray-300 px-4 py-3 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-blue-400"
+                    class="mt-2 w-full border border-gray-300 px-4 py-3 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-blue-200"
                   >
                     <option value="" <%= !profile.sex ? 'selected' : '' %>>選択してください</option>
                     <option value="男性" <%= profile.sex === '男性' ? 'selected' : '' %>>男性</option>
@@ -169,7 +198,7 @@
                     <select
                       id="blood"
                       name="blood"
-                      class="w-full border border-gray-300 px-4 py-3 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-blue-400"
+                      class="w-full border border-gray-300 px-4 py-3 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-blue-200"
                     >
                       <option value="" <%= !profile.blood ? 'selected' : '' %>>--</option>
                       <option value="A" <%= profile.blood === 'A' ? 'selected' : '' %>>A</option>
@@ -180,7 +209,7 @@
                     <select
                       id="rh"
                       name="rh"
-                      class="w-full border border-gray-300 px-4 py-3 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-blue-400"
+                      class="w-full border border-gray-300 px-4 py-3 rounded-lg bg-white focus:outline-none focus:ring-2 focus:ring-blue-200"
                     >
                       <option value="" <%= !profile.rh ? 'selected' : '' %>>Rh</option>
                       <option value="+" <%= profile.rh === '+' ? 'selected' : '' %>>Rh+</option>
@@ -221,7 +250,7 @@
               </div> -->
 
               <div class="flex justify-end">
-                <button type="submit" class="inline-flex items-center gap-2 bg-blue-500 text-white font-semibold px-6 py-3 rounded-lg hover:bg-blue-600 transition">
+                <button type="submit" class="inline-flex items-center gap-2 bg-blue-600 text-white font-semibold px-6 py-3 rounded-lg hover:bg-blue-700 transition">
                   <span class="lucide w-4 h-4" data-lucide="save"></span>
                   プロフィールを保存
                 </button>
@@ -242,7 +271,7 @@
                   id="currentPassword"
                   name="currentPassword"
                   required
-                  class="mt-2 w-full border border-gray-300 px-4 py-3 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-400"
+                  class="mt-2 w-full border border-gray-300 px-4 py-3 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-200"
                 />
               </div>
               <div>
@@ -252,7 +281,7 @@
                   id="newPassword"
                   name="newPassword"
                   required
-                  class="mt-2 w-full border border-gray-300 px-4 py-3 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-400"
+                  class="mt-2 w-full border border-gray-300 px-4 py-3 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-200"
                 />
               </div>
               <div>
@@ -262,7 +291,7 @@
                   id="confirmNewPassword"
                   name="confirmNewPassword"
                   required
-                  class="mt-2 w-full border border-gray-300 px-4 py-3 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-400"
+                  class="mt-2 w-full border border-gray-300 px-4 py-3 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-200"
                 />
               </div>
               <div class="lg:col-span-3 flex justify-end">
@@ -273,7 +302,7 @@
               </div>
             </form>
 
-            <form action="/settings/deactivate" method="POST" class="border border-red-200 bg-red-50 rounded-2xl p-6 space-y-4">
+            <form action="/settings/deactivate" method="POST" class="border border-red-200 bg-red-50 rounded-xl p-6 space-y-4">
               <div class="flex items-center gap-3 text-red-700">
                 <span class="lucide w-5 h-5" data-lucide="alert-triangle"></span>
                 <div>
@@ -289,7 +318,7 @@
             <div class="fixed inset-0 z-50 hidden" id="deactivate-modal" aria-hidden="true">
               <div class="absolute inset-0 bg-gray-900/60 backdrop-blur-sm" data-close></div>
               <div class="relative min-h-full flex items-center justify-center p-4">
-                <div class="w-full max-w-md rounded-2xl bg-white shadow-xl ring-1 ring-gray-200">
+                <div class="w-full max-w-md rounded-xl bg-white shadow-xl ring-1 ring-gray-200">
                   <div class="p-6">
                     <h3 class="text-lg font-semibold text-gray-900">退会の確認</h3>
                     <p class="mt-2 text-sm text-gray-600">アカウントを退会します。よろしいですか？この操作は取り消せません。</p>
@@ -315,7 +344,7 @@
               <p class="text-sm text-gray-500">家族やチームで共有するグループを管理します。</p>
             </header>
 
-            <form action="/settings/groups" method="POST" class="p-5 border border-gray-200 rounded-2xl bg-gray-50 space-y-2">
+            <form action="/settings/groups" method="POST" class="p-5 border border-gray-200 rounded-xl bg-gray-50 space-y-2">
               <label for="group-name" class="block text-sm font-medium text-gray-700">新規グループの作成</label>
               <p class="text-xs text-gray-500">既存のグループ名と重複しないように設定してください。</p>
               <div class="mt-2 flex flex-col sm:flex-row sm:items-center gap-3">
@@ -325,9 +354,9 @@
                   name="group_name"
                   placeholder="例: 佐藤家の献立"
                   required
-                  class="flex-1 border border-gray-300 px-4 py-3 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-400"
+                  class="flex-1 border border-gray-300 px-4 py-3 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-200"
                 />
-                <button type="submit" class="inline-flex items-center justify-center bg-blue-500 text-white font-semibold px-6 py-3 rounded-lg hover:bg-blue-600 transition min-w-[110px] text-center">
+                <button type="submit" class="inline-flex items-center justify-center bg-blue-600 text-white font-semibold px-6 py-3 rounded-lg hover:bg-blue-700 transition min-w-[110px] text-center">
                   作成
                 </button>
               </div>
@@ -336,7 +365,7 @@
 
           <div class="grid gap-4">
             <% if ((groups || []).length === 0) { %>
-              <div class="border border-dashed border-gray-300 rounded-2xl p-8 text-center text-gray-500">
+              <div class="border border-dashed border-gray-300 rounded-xl p-8 text-center text-gray-500">
                 参加中のグループはまだありません。上のフォームから作成できます。
               </div>
             <% } %>
@@ -356,7 +385,7 @@
                 const groupMemberCount = typeof group.memberCount === 'number' ? group.memberCount : memberIdSet.size;
                 const defaultRadioId = `default-group-${group._id}`;
               %>
-              <article class="border border-gray-200 rounded-2xl p-6 bg-white shadow-sm">
+              <article class="border border-gray-200 rounded-xl p-6 bg-white shadow-sm">
                 <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
                   <div class="space-y-2">
                     <div class="flex items-center gap-3">
@@ -399,7 +428,7 @@
 
         <section data-settings-tab-panel="group-detail" class="<%= defaultTab === 'group-detail' ? '' : 'hidden' %> space-y-8">
           <% if (!selectedGroup) { %>
-            <div class="border border-dashed border-gray-300 rounded-2xl p-8 text-center text-gray-500">
+            <div class="border border-dashed border-gray-300 rounded-xl p-8 text-center text-gray-500">
               詳細を表示したいグループを「グループ一覧」から選択してください。
             </div>
           <% } else { %>
@@ -418,7 +447,7 @@
               <% } %>
             </header>
 
-            <div class="flex flex-wrap items-center justify-between gap-3 border border-gray-200 rounded-2xl px-4 py-3 bg-white shadow-sm">
+            <div class="flex flex-wrap items-center justify-between gap-3 border border-gray-200 rounded-xl px-4 py-3 bg-white shadow-sm">
               <% const isSelectedDefault = defaultGroupRef === String(selectedGroup._id); %>
               <div class="flex items-center gap-2 text-sm text-gray-700">
                 <span>現在のデフォルトグループ:</span>
@@ -449,7 +478,7 @@
               <% } %>
             </div>
 
-            <form action="/settings/groups/<%= selectedGroup._id %>/update" method="POST" class="grid gap-4 border border-gray-200 rounded-2xl p-6 bg-gray-50">
+            <form action="/settings/groups/<%= selectedGroup._id %>/update" method="POST" class="grid gap-4 border border-gray-200 rounded-xl p-6 bg-gray-50">
               <label for="selected-group-name" class="block text-sm font-medium text-gray-700">グループ名（グループ名の変更が可能です）</label>
               <div class="flex flex-col sm:flex-row sm:items-center gap-3">
                 <input
@@ -458,16 +487,16 @@
                   name="group_name"
                   value="<%= selectedGroup.group_name %>"
                   required
-                  class="flex-1 border border-gray-300 px-4 py-3 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-400"
+                  class="flex-1 border border-gray-300 px-4 py-3 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-200"
                 />
-                <button type="submit" class="inline-flex items-center justify-center gap-2 bg-blue-500 text-white font-semibold px-5 py-3 rounded-lg hover:bg-blue-600 transition min-w-[96px]">
+                <button type="submit" class="inline-flex items-center justify-center gap-2 bg-blue-600 text-white font-semibold px-5 py-3 rounded-lg hover:bg-blue-700 transition min-w-[96px]">
                   更新
                 </button>
               </div>
             </form>
 
             <div class="grid lg:grid-cols-2 gap-6">
-              <section class="border border-gray-200 rounded-2xl p-6 space-y-4">
+              <section class="border border-gray-200 rounded-xl p-6 space-y-4">
                 <header class="flex items-center justify-between">
                   <div>
                     <h3 class="text-lg font-semibold text-gray-900">参加メンバー</h3>
@@ -545,7 +574,7 @@
                 </ul>
               </section>
 
-              <section class="border border-gray-200 rounded-2xl p-6 space-y-4">
+              <section class="border border-gray-200 rounded-xl p-6 space-y-4">
                 <header>
                   <h3 class="text-lg font-semibold text-gray-900">新しいメンバーを招待</h3>
                   <p class="text-xs text-gray-500">メールアドレスで招待を送信します。</p>
@@ -558,9 +587,9 @@
                       name="email"
                       placeholder="招待したいメールアドレス"
                       required
-                      class="w-full border border-gray-300 px-4 py-3 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-400"
+                      class="w-full border border-gray-300 px-4 py-3 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-200"
                     />
-                    <button type="submit" class="inline-flex items-center gap-2 bg-blue-500 text-white font-semibold px-5 py-2 rounded-lg hover:bg-blue-600 transition">
+                    <button type="submit" class="inline-flex items-center gap-2 bg-blue-600 text-white font-semibold px-5 py-2 rounded-lg hover:bg-blue-700 transition">
                       <span class="lucide w-4 h-4" data-lucide="send"></span>
                       招待メールを送信
                     </button>
@@ -629,7 +658,7 @@
             </div>
             
             <!-- Group basic settings: full width below members/invite -->
-            <section class="mt-6 border border-gray-200 rounded-2xl p-6 space-y-4">
+            <section class="mt-6 border border-gray-200 rounded-xl p-6 space-y-4">
               <header class="flex items-center justify-between">
                 <div>
                   <h3 class="text-lg font-semibold text-gray-900">グループの基本設定</h3>
@@ -731,7 +760,7 @@
               <div class="fixed inset-0 z-50 hidden" id="delete-group-modal" aria-hidden="true">
                 <div class="absolute inset-0 bg-gray-900/60 backdrop-blur-sm" data-close></div>
                 <div class="relative min-h-full flex items-center justify-center p-4">
-                  <div class="w-full max-w-md rounded-2xl bg-white shadow-xl ring-1 ring-gray-200">
+                  <div class="w-full max-w-md rounded-xl bg-white shadow-xl ring-1 ring-gray-200">
                     <div class="p-6">
                       <h3 class="text-lg font-semibold text-gray-900">グループ削除の確認</h3>
                       <p class="mt-2 text-sm text-gray-600">このグループを削除します。よろしいですか？この操作は取り消せません。</p>
@@ -746,7 +775,7 @@
             <% } %>
           <% } %>
         </section>
-      </main>
+      </div>
     </div>
   </div>
 <script>
@@ -866,7 +895,7 @@
     const buttons = Array.from(container.querySelectorAll('[data-settings-tab-button]'));
     const panels = Array.from(container.querySelectorAll('[data-settings-tab-panel]'));
 
-    const activate = (tab) => {
+    const activate = (tab, updateUrl = false) => {
       buttons.forEach((button) => {
         const isActive = button.dataset.settingsTabButton === tab;
         button.classList.toggle('text-blue-600', isActive);
@@ -877,6 +906,13 @@
         button.setAttribute('aria-selected', String(isActive));
       });
 
+      if (updateUrl) {
+        const url = new URL(window.location.href);
+        url.searchParams.delete('view');
+        url.searchParams.set('section', tab === 'groups' ? 'group-list' : tab);
+        window.history.replaceState(null, '', url);
+      }
+
       panels.forEach((panel) => {
         const isActive = panel.dataset.settingsTabPanel === tab;
         panel.classList.toggle('hidden', !isActive);
@@ -885,7 +921,7 @@
 
     buttons.forEach((button) => {
       if (button.hasAttribute('disabled')) return;
-      button.addEventListener('click', () => activate(button.dataset.settingsTabButton));
+      button.addEventListener('click', () => activate(button.dataset.settingsTabButton, true));
     });
 
     activate(defaultTab);

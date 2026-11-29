@@ -184,6 +184,8 @@ app.use(bodyParser.urlencoded({ extended: true }));
 app.use(bodyParser.json());
 app.use(authRoutes);
 app.use('/settings', settingsRoutes);
+app.use('/setting', settingsRoutes);
+app.get('/profile', (req, res) => res.redirect('/setting?section=profile'));
 app.use('/users/my-menu', mymenuRoutes);
 // Alias route for menu list
 app.get('/users/menu-list', (req, res) => {

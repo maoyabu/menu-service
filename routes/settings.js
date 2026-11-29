@@ -192,7 +192,8 @@ router.get('/', async (req, res, next) => {
     const selectedGroup = selectedGroupId
       ? (groups || []).find((group) => group._id.toString() === selectedGroupId)
       : null;
-    const requestedView = req.query.view;
+    const requestedSection = req.query.section;
+    const requestedView = requestedSection === 'group-list' ? 'groups' : (requestedSection || req.query.view);
     let activeTab;
     if (requestedView === 'profile') {
       activeTab = 'profile';
