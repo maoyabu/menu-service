@@ -39,6 +39,8 @@ const chounaikaiCollections = new Set([
 	'chounaikai_privacy_access_logs',
 	'chounaikai_sessions',
 	'chounaikai_site_security_settings',
+	'chounaikai_site_notice_settings',
+	'chounaikai_site_notices',
 	'conversation_contact_groups',
 	'danger_reports',
 	'departments',
