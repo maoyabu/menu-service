@@ -98,7 +98,8 @@
       { href: '/admin/common/', path: '/', label: '共通システム管理' },
       { href: '/admin/common/users', path: '/users', label: 'ユーザー管理' },
       { href: '/admin/common/groups', path: '/groups', label: 'グループ管理' },
-      { href: '/admin/common/data', path: '/data', label: 'データ管理' }
+      { href: '/admin/common/data', path: '/data', label: 'データ管理' },
+      { href: '/admin/common/notices', path: '/notices', label: 'お知らせ管理' }
     ].forEach(item => { %>
       <a href="<%= item.href %>" class="px-3 py-2 rounded-md <%= activePage === item.path ? 'bg-blue-50 text-blue-700 font-medium' : 'text-gray-600 hover:bg-gray-100' %>" <% if (activePage === item.path) { %>aria-current="page"<% } %>><%= item.label %></a>
     <% }); %>

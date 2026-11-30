@@ -1,0 +1,84 @@
+<%# サイト上部のお知らせ。管理画面で登録した表示期間中のお知らせを表示し、複数あればクロスフェードで切り替える。
+    「確認」を押したお知らせはこのブラウザでは表示しない（内容を編集すると再び表示される）。
+    insideFixedHeader: 固定ヘッダーの中に置く場合 true（本文をお知らせの高さだけ下げる） %>
+<% const sn = (typeof siteNotices !== 'undefined' && siteNotices) ? siteNotices : { items: [] }; %>
+<% if (sn.items && sn.items.length) { %>
+<div class="site-notice" id="site-notice" role="region" aria-label="お知らせ" data-interval="<%= (sn.intervalSeconds || 5) * 1000 %>" data-fixed="<%= (typeof insideFixedHeader !== 'undefined' && insideFixedHeader) ? '1' : '0' %>">
+  <style>
+    .site-notice{background:#fff4e5;border-bottom:1px solid #f5c27a;color:#7a4100;font-size:14px;line-height:1.6;font-family:inherit;text-align:left}
+    .site-notice__stack{display:grid}
+    .site-notice__item{grid-area:1/1;display:flex;align-items:center;justify-content:center;gap:14px;padding:10px 16px;opacity:0;visibility:hidden;transition:opacity .8s ease,visibility .8s ease}
+    .site-notice__item.is-active{opacity:1;visibility:visible}
+    .site-notice__text{white-space:pre-line;max-width:960px;margin:0;overflow-wrap:anywhere}
+    .site-notice__ok{flex:none;margin:0;border:1px solid #d9a35b;background:#fff;color:#7a4100;border-radius:6px;padding:3px 14px;font-size:13px;line-height:1.6;cursor:pointer;font-family:inherit}
+    .site-notice__ok:hover{background:#ffe9c7}
+    .site-notice__count{flex:none;font-size:12px;opacity:.75}
+    @media (max-width:600px){.site-notice__item{flex-direction:column;gap:6px;text-align:center}}
+    @media (prefers-reduced-motion:reduce){.site-notice__item{transition:none}}
+  </style>
+  <div class="site-notice__stack">
+    <% sn.items.forEach((item, index) => { %>
+    <div class="site-notice__item<%= index === 0 ? ' is-active' : '' %>" data-key="<%= item.key %>" aria-hidden="<%= index === 0 ? 'false' : 'true' %>">
+      <p class="site-notice__text"><%= item.content %></p>
+      <% if (sn.items.length > 1) { %><span class="site-notice__count"><%= index + 1 %> / <%= sn.items.length %></span><% } %>
+      <button type="button" class="site-notice__ok" aria-label="このお知らせを確認して閉じる">確認</button>
+    </div>
+    <% }); %>
+  </div>
+  <script>
+    (function () {
+      var root = document.getElementById('site-notice');
+      if (!root || root.dataset.ready) return;
+      root.dataset.ready = '1';
+      var KEY = 'siteNoticeDismissed';
+      var dismissed = [];
+      try { dismissed = JSON.parse(localStorage.getItem(KEY) || '[]'); if (!Array.isArray(dismissed)) dismissed = []; } catch (e) { dismissed = []; }
+      var items = Array.prototype.slice.call(root.querySelectorAll('.site-notice__item')).filter(function (el) {
+        if (dismissed.indexOf(el.getAttribute('data-key')) === -1) return true;
+        el.parentNode.removeChild(el);
+        return false;
+      });
+      var fixed = root.getAttribute('data-fixed') === '1';
+      var interval = Math.max(2000, Number(root.getAttribute('data-interval')) || 5000);
+      var index = 0, timer = null;
+      function layout() { if (fixed) document.body.style.paddingTop = (root.isConnected ? root.offsetHeight : 0) + 'px'; }
+      function show(i) {
+        items.forEach(function (el, j) {
+          var on = j === i;
+          el.classList.toggle('is-active', on);
+          el.setAttribute('aria-hidden', on ? 'false' : 'true');
+          el.querySelector('.site-notice__ok').tabIndex = on ? 0 : -1;
+          var count = el.querySelector('.site-notice__count');
+          if (count) { count.textContent = (j + 1) + ' / ' + items.length; count.style.display = items.length > 1 ? '' : 'none'; }
+        });
+      }
+      function stop() { if (timer) { clearInterval(timer); timer = null; } }
+      function start() { stop(); if (items.length > 1) timer = setInterval(function () { index = (index + 1) % items.length; show(index); }, interval); }
+      function update() {
+        if (!items.length) { stop(); root.parentNode && root.parentNode.removeChild(root); layout(); return; }
+        if (index >= items.length) index = 0;
+        show(index); start(); layout();
+      }
+      root.addEventListener('click', function (event) {
+        var button = event.target.closest && event.target.closest('.site-notice__ok');
+        if (!button) return;
+        var item = button.closest('.site-notice__item');
+        dismissed.push(item.getAttribute('data-key'));
+        try { localStorage.setItem(KEY, JSON.stringify(dismissed.slice(-100))); } catch (e) { /* 保存できなくても今回は閉じる */ }
+        var at = items.indexOf(item);
+        items.splice(at, 1);
+        item.parentNode.removeChild(item);
+        if (at < index) index -= 1;
+        update();
+      });
+      root.addEventListener('mouseenter', stop);
+      root.addEventListener('mouseleave', start);
+      root.addEventListener('focusin', stop);
+      root.addEventListener('focusout', start);
+      window.addEventListener('resize', layout);
+      window.addEventListener('load', layout);
+      update();
+    })();
+  </script>
+</div>
+<% } %>

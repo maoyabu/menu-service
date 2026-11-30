@@ -6,7 +6,8 @@
     <% const commonMenus = [
       { href: '/admin/common/users', icon: 'users', title: 'ユーザー管理', description: 'ユーザーの登録情報と権限を管理' },
       { href: '/admin/common/groups', icon: 'users-round', title: 'グループ管理', description: 'グループとサービス設定を管理' },
-      { href: '/admin/common/data', icon: 'database', title: 'データ管理', description: '全DBのバックアップ・ダウンロード・復元' }
+      { href: '/admin/common/data', icon: 'database', title: 'データ管理', description: '全DBのバックアップ・ダウンロード・復元' },
+      { href: '/admin/common/notices', icon: 'megaphone', title: 'お知らせ管理', description: '家計簿とメニューの画面上部に表示するお知らせ' }
     ]; %>
     <% commonMenus.forEach(item => { %>
       <a href="<%= item.href %>" class="bg-white border border-gray-200 shadow-sm rounded-xl p-6 hover:shadow-lg transition-shadow duration-300 block">

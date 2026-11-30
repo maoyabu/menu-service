@@ -16,6 +16,7 @@ import expressLayouts from 'express-ejs-layouts';
 import authRoutes from './routes/auth.js';
 import adminRoutes from './routes/admin.js';
 import commonAdminRoutes, { startCommonAdminBackupScheduler } from './routes/commonAdmin.js';
+import { siteNoticeStore, siteNoticeLocals } from './utils/siteNotices.js';
 import settingsRoutes from './routes/settings.js';
 import mymenuRoutes from './routes/mymenu.js';
 import mystockRoutes from './routes/mystock.js';
@@ -91,6 +92,9 @@ app.use(flash());
 
 app.use(passport.initialize());
 app.use(passport.session());
+
+// サイト上部のお知らせ（共通管理で登録。accountbook と共有）
+app.use(siteNoticeLocals(siteNoticeStore));
 
 // 共通管理画面で利用する最終アクセス日時を記録する
 app.use((req, res, next) => {

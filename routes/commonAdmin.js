@@ -10,6 +10,7 @@ import path from 'node:path';
 import unzipper from 'unzipper';
 import fsSync from 'node:fs';
 import { EJSON } from 'bson';
+import { siteNoticeStore } from '../utils/siteNotices.js';
 import nodemailer from 'nodemailer';
 import { fetchNeighborhoodRoles } from '../utils/commonAdminRoles.js';
 import { persistentBackups, isBackupCollection, readPersistentBackupLog, writePersistentBackupLog,
@@ -603,6 +604,24 @@ export function startCommonAdminBackupScheduler() {
   backupScheduler ||= startDailyBackupScheduler({ cron, createBackup, listBackups, writeBackupLog });
   return backupScheduler;
 }
+
+// ---- お知らせ（accountbook / menu-service のサイト上部に表示） ----
+const noticeError = (res, next) => error => (error.expose ? res.status(error.status || 400).json({ error: error.message }) : next(error));
+app.get('/api/notices', async (req, res, next) => {
+	try {
+		const [notices, settings] = await Promise.all([siteNoticeStore.list(), siteNoticeStore.getSettings()]);
+		res.json({ notices, settings });
+	} catch (error) { next(error); }
+});
+app.post('/api/notices', (req, res, next) => siteNoticeStore.create(req.body, req.user?._id).then(notice => res.status(201).json(notice), noticeError(res, next)));
+app.put('/api/notices/:id', (req, res, next) => siteNoticeStore.update(req.params.id, req.body, req.user?._id).then(notice => res.json(notice), noticeError(res, next)));
+app.delete('/api/notices/:id', (req, res, next) => siteNoticeStore.remove(req.params.id).then(() => res.sendStatus(204), noticeError(res, next)));
+app.put('/api/notice-settings', (req, res, next) => siteNoticeStore.saveSettings(req.body).then(settings => res.json(settings), noticeError(res, next)));
+app.get('/notices', (req, res) => res.render('admin/common-page', {
+	title: 'お知らせ管理', description: '家計簿（All About me）とメニューの画面上部に表示するお知らせを管理します', activePage: '/notices',
+	styles: '', content: '<link rel="stylesheet" href="/css/site-notice-admin.css"><div id="sn-admin" data-api="/admin/common/api"></div><script src="/js/site-notice-admin.js" defer></script>',
+	seo: { title: '共通システム管理 | お知らせ管理' }
+}));
 
 app.get('*', (req, res) => {
 	if (req.path === '/') return res.render('admin/common-top', {
