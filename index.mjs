@@ -208,7 +208,9 @@ app.set('view engine', 'ejs');
 
 //管理画面用のルート
 app.use('/admin', adminRoutes);
-startCommonAdminBackupScheduler();
+// メンテナンス中などに自動バックアップを止めたいときは COMMON_ADMIN_AUTO_BACKUP=off を設定する
+if (process.env.COMMON_ADMIN_AUTO_BACKUP === 'off') console.log('自動バックアップは停止中です（COMMON_ADMIN_AUTO_BACKUP=off）');
+else startCommonAdminBackupScheduler();
 
 app.get('/menus', async (req, res) => {
   const menus = await Menu.find({});
