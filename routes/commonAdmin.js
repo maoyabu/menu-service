@@ -404,7 +404,9 @@ app.delete('/api/groups/:id', async (req, res, next) => {
 	} catch (error) { next(error); }
 });
 
-const backupName = (date = new Date()) => `backup-${new Date(date.getTime() + 9 * 60 * 60 * 1000).toISOString().replace(/[:.]/g, '-').replace(/Z$/, '-JST')}.zip`;
+// ファイル名は DB 名（finance）で始める。DB 分離前の「backup-」で始まる既存ファイルも引き続き扱う
+const BACKUP_FILE_PATTERN = /^(?:finance|backup)-[a-zA-Z0-9_.-]+\.zip$/;
+const backupName = (date = new Date()) => `finance-${new Date(date.getTime() + 9 * 60 * 60 * 1000).toISOString().replace(/[:.]/g, '-').replace(/Z$/, '-JST')}.zip`;
 const readBackupLog = async () => {
 	if (persistentBackups()) return readPersistentBackupLog();
 	try { return JSON.parse(await fs.readFile(backupLogPath, 'utf8')); }
@@ -432,7 +434,7 @@ const pruneBackups = async (filename) => {
   if (persistentBackups()) await prunePersistentBackups(filename);
   else await fs.access(path.join(backupDir, filename));
   const files = await fs.readdir(backupDir).catch(error => { if (error.code === 'ENOENT') return []; throw error; });
-  for (const name of files.filter(name => /^backup-.*\.zip$/.test(name) && (persistentBackups() || name !== filename))) {
+  for (const name of files.filter(name => BACKUP_FILE_PATTERN.test(name) && (persistentBackups() || name !== filename))) {
     await fs.rm(path.join(backupDir, name), { force: true });
   }
   if (persistentBackups()) await prunePersistentBackupLog(filename);
@@ -564,7 +566,7 @@ app.get('/api/backups/jobs/:id', (req, res) => {
 app.get('/api/backups/:filename/download', async (req, res, next) => {
 	try {
 		const filename = path.basename(req.params.filename);
-		if (!/^backup-.*\.zip$/.test(filename)) return res.status(400).json({ error: '不正なバックアップ名です。' });
+		if (!BACKUP_FILE_PATTERN.test(filename)) return res.status(400).json({ error: '不正なバックアップ名です。' });
 		const latest = (await listBackups()).find((entry) => entry.status === 'success');
 		if (!latest || latest.filename !== filename) return res.status(403).json({ error: 'ダウンロードできるのは最新バックアップのみです。' });
 		if (persistentBackups()) return await downloadPersistentBackup(filename, res);
@@ -576,7 +578,7 @@ app.get('/api/backups/:filename/download', async (req, res, next) => {
 app.delete('/api/backups/:filename', async (req, res, next) => {
   try {
     const filename = req.params.filename;
-    if (typeof filename !== 'string' || path.basename(filename) !== filename || !/^backup-[a-zA-Z0-9_.-]+\.zip$/.test(filename)) {
+    if (typeof filename !== 'string' || path.basename(filename) !== filename || !BACKUP_FILE_PATTERN.test(filename)) {
       return res.status(400).json({ error: '不正なバックアップ名です。' });
     }
     await withDataOperation(async () => {

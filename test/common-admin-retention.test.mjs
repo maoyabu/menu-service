@@ -5,7 +5,8 @@ import os from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
 const source = await fs.readFile(new URL('../routes/commonAdmin.js', import.meta.url),'utf8');
-const helper = source.slice(source.indexOf('const pruneBackups ='),source.indexOf('const createBackup ='));
+const pattern = source.slice(source.indexOf('const BACKUP_FILE_PATTERN ='),source.indexOf('const backupName ='));
+const helper = pattern + source.slice(source.indexOf('const pruneBackups ='),source.indexOf('const createBackup ='));
 const deletion = source.slice(source.indexOf("app.delete('/api/backups/:filename'"),source.indexOf("app.post('/api/backups/restore'"));
 async function fixture() {
   const dir=await fs.mkdtemp(path.join(os.tmpdir(),'retention-'));
@@ -33,4 +34,11 @@ test('manual deletion removes latest ZIP and history and rejects traversal or un
 });
 test('missing latest backup never triggers pruning of older files',async()=>{
   const f=await fixture();try{await assert.rejects(f.prune('backup-missing.zip'));await fs.access(path.join(f.dir,'backup-old.zip'));assert.equal((await f.history()).length,2);}finally{await f.cleanup();}
+});
+
+test('backup file names start with finance- (older backup- files are still accepted)', () => {
+  const context = {};
+  vm.runInNewContext(`${pattern}\nthis.pattern=BACKUP_FILE_PATTERN;`, context);
+  for (const name of ['finance-2026-12-02T10-00-00-000-JST.zip', 'backup-2026-12-02T06-45-43-841-JST.zip']) assert.ok(context.pattern.test(name), name);
+  for (const name of ['chounaikai-2026.zip', 'finance-../x.zip/', 'backup-log.json', 'finance-a b.zip']) assert.ok(!context.pattern.test(name), name);
 });

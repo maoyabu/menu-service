@@ -7,8 +7,8 @@ const source = fs.readFileSync(new URL('../routes/commonAdmin.js', import.meta.u
 test('backup filenames use Japan time with an explicit JST suffix, including date rollover', () => {
   const nameSource = source.slice(source.indexOf('const backupName ='), source.indexOf('const readBackupLog ='));
   const backupName = vm.runInNewContext(`${nameSource}\nbackupName`);
-  assert.equal(backupName(new Date('2026-11-02T11:29:23.842Z')), 'backup-2026-11-02T20-29-23-842-JST.zip');
-  assert.equal(backupName(new Date('2026-11-02T15:00:00.000Z')), 'backup-2026-11-03T00-00-00-000-JST.zip');
+  assert.equal(backupName(new Date('2026-11-02T11:29:23.842Z')), 'finance-2026-11-02T20-29-23-842-JST.zip');
+  assert.equal(backupName(new Date('2026-11-02T15:00:00.000Z')), 'finance-2026-11-03T00-00-00-000-JST.zip');
 });
 const jobSource = source.slice(source.indexOf('let manualBackupJob ='), source.indexOf("app.get('/api/backups/:filename/download'"));
 const response = () => ({
