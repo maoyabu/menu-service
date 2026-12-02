@@ -68,6 +68,8 @@ const emailCatalog = {
 
 // Reuse menu-service authentication; never allow an unauthenticated development mode.
 app.use((req, res, next) => {
+  // 復元の進捗だけは、ログイン無効化後も推測できない ID で確認できるようにする
+  if (req.method === 'GET' && /^\/api\/restore-jobs\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(req.path)) return next();
   if (!req.isAuthenticated?.() || !req.user?.isAdmin) {
     if (req.path.startsWith('/api/')) return res.status(403).json({ error: '管理者としてログインしてください。' });
     return res.redirect('/user/login');
@@ -484,23 +486,84 @@ const createBackup = async (trigger = 'manual') => withDataOperation(async () =>
 });
 
 const sessionCollectionNames = ['sessions'];
-const restoreBackup = async (filePath, { includeSessions = false } = {}) => withDataOperation(async () => {
+const RESTORE_INSERT_BATCH = 1000;
+// ZIP 内の「[ {...}, {...} ]」を 1 件ずつ取り出す（コレクション全体を文字列・配列としてメモリに載せない）。
+// 文字列中の括弧は数えないので、どんな内容のドキュメントでも区切りを間違えない。
+async function* backupDocuments(entry, collection) {
+	const notArray = () => new Error(`${collection}.json は配列ではありません。`);
+	const broken = () => new Error(`${collection}.json の形式が正しくありません。ファイルが壊れている可能性があります。`);
+	const decoder = new TextDecoder('utf-8', { fatal: true });
+	let state = 'start', depth = 0, inString = false, escaped = false, carry = '';
+	function* scan(text) {
+		let start = 0;
+		for (let i = 0; i < text.length; i++) {
+			const c = text[i];
+			if (state === 'element') {
+				if (inString) {
+					if (escaped) escaped = false;
+					else if (c === '\\') escaped = true;
+					else if (c === '"') inString = false;
+				} else if (c === '"') inString = true;
+				else if (c === '{' || c === '[') depth++;
+				else if (c === '}' || c === ']') {
+					depth--;
+					if (depth === 0) {
+						const doc = EJSON.parse(carry + text.slice(start, i + 1), { relaxed: false });
+						carry = '';
+						state = 'between';
+						yield doc;
+					}
+				}
+				continue;
+			}
+			if (c === ' ' || c === '\n' || c === '\r' || c === '\t') continue;
+			if (state === 'start') { if (c !== '[') throw notArray(); state = 'between'; }
+			else if (state === 'between') {
+				if (c === ',') continue;
+				if (c === ']') state = 'end';
+				else if (c === '{') { state = 'element'; depth = 1; inString = false; escaped = false; start = i; }
+				else throw broken();
+			} else throw broken();
+		}
+		if (state === 'element') carry += text.slice(start);
+	}
+	const source = typeof entry.stream === 'function' ? entry.stream() : [await entry.buffer()];
+	try {
+		for await (const chunk of source) yield* scan(decoder.decode(chunk, { stream: true }));
+		yield* scan(decoder.decode());
+	} catch (error) {
+		if (/配列ではありません|形式が正しくありません/.test(error.message)) throw error;
+		throw broken();
+	}
+	if (state === 'start') throw notArray();
+	if (state !== 'end') throw broken();
+}
+// 本番（Heroku 512MB）でも動くよう、1 件ずつ読み込んで 1000 件ごとに書き込む。
+// 1 周目で全コレクションの全ドキュメントを検査し（ここでは何も書き換えない）、2 周目で 1 つずつ置き換える。
+const restoreBackup = async (filePath, { includeSessions = false, onProgress = () => {} } = {}) => withDataOperation(async () => {
 	const directory = await unzipper.Open.file(filePath);
 	const entries = directory.files.filter((entry) => entry.path.endsWith('.json') && entry.path !== 'BACKUP_META.json');
 	if (!entries.length) throw new Error('復元可能なコレクションがありません。');
-	const documentsByCollection = [];
+	const checked = [];
 	for (const entry of entries) {
 		const collection = path.basename(entry.path, '.json');
         if (entry.path !== `${collection}.json` || !collection || collection.startsWith('system.') || collection.includes('$') || collection.includes('\0')) throw new Error('不正なコレクション名です。');
         if (isBackupCollection(collection)) throw new Error('バックアップ保存用コレクションは復元できません。');
         // DB分離前のバックアップは users/groups/finances などに町内会のデータを含むため、丸ごと拒否する。
         if (isChounaikaiCollection(collection)) throw new Error('町内会のデータを含むDB分離前のバックアップは復元できません。');
-        if (documentsByCollection.some(item => item.collection === collection)) throw new Error('重複するコレクションです。');
-		const documents = EJSON.parse((await entry.buffer()).toString('utf8'), { relaxed: false });
-		if (!Array.isArray(documents)) throw new Error(`${collection}.json は配列ではありません。`);
-		documentsByCollection.push({ collection, documents });
+        if (checked.some(item => item.collection === collection)) throw new Error('重複するコレクションです。');
+		checked.push({ collection, entry });
 	}
-	const restoreCollections = documentsByCollection.filter(({ collection }) => includeSessions || !sessionCollectionNames.includes(collection));
+	// 中身も全部検査してから書き換えを始める（壊れた ZIP で途中まで消えることを防ぐ）
+	for (const item of checked) {
+		let count = 0;
+		for await (const doc of backupDocuments(item.entry, item.collection)) {
+			if (!doc || typeof doc !== 'object' || Array.isArray(doc)) throw new Error(`${item.collection}.json の形式が正しくありません。ファイルが壊れている可能性があります。`);
+			count++;
+		}
+		item.count = count;
+	}
+	const restoreCollections = checked.filter(({ collection }) => includeSessions || !sessionCollectionNames.includes(collection));
 	if (!includeSessions) {
 		// Invalidate destination logins even when the ZIP contains no sessions.
 		// Do this before replacing user data so failed restores cannot leave stale logins.
@@ -508,13 +571,32 @@ const restoreBackup = async (filePath, { includeSessions = false } = {}) => with
 			await mongoose.connection.db.collection(collection).deleteMany({});
 		}
 	}
-	for (const { collection, documents } of restoreCollections) {
+	const results = [];
+	onProgress({ done: 0, total: restoreCollections.length });
+	for (const { collection, entry, count } of restoreCollections) {
 		const target = mongoose.connection.db.collection(collection);
-		await target.deleteMany({});
-		if (documents.length) await target.insertMany(documents, { ordered: false });
+		try {
+			await target.deleteMany({});
+			let batch = [];
+			for await (const doc of backupDocuments(entry, collection)) {
+				batch.push(doc);
+				if (batch.length >= RESTORE_INSERT_BATCH) { await target.insertMany(batch, { ordered: false }); batch = []; }
+			}
+			if (batch.length) await target.insertMany(batch, { ordered: false });
+		} catch (error) {
+			throw Object.assign(new Error(`${collection} の復元中にエラーが発生しました（${error.message}）。同じファイルでもう一度復元してください。`), { cause: error });
+		}
+		results.push({ collection, count });
+		onProgress({ done: results.length, total: restoreCollections.length, collection });
 	}
-	return restoreCollections.map(({ collection, documents }) => ({ collection, count: documents.length }));
+	return results;
 });
+
+// 復元は時間がかかる（本番は Heroku→Atlas 東京）ため、受付だけしてすぐ返し、画面は進捗を問い合わせる。
+// 復元の最初に全員のログインを無効にするので、進捗の確認は推測できない ID だけで行う（内容は件数とエラーのみ）。
+const RESTORE_JOB_TTL_MS = 60 * 60 * 1000;
+const restoreJobs = new Map();
+const restoreJobView = job => ({ id: job.id, status: job.status, done: job.done, total: job.total, collection: job.collection, result: job.result, error: job.error });
 
 app.get('/api/backups', async (req, res, next) => {
 	try {
@@ -592,15 +674,45 @@ app.delete('/api/backups/:filename', async (req, res, next) => {
   } catch (error) { next(error); }
 });
 app.post('/api/backups/restore', upload.single('backup'), async (req, res, next) => {
+	const filePath = req.file?.path;
 	try {
-		if (!req.file || String(req.body.confirm || '') !== 'RESTORE') return res.status(400).json({ error: 'ファイルと RESTORE の確認入力が必要です。' });
-		const result = await restoreBackup(req.file.path, { includeSessions: req.body.includeSessions === 'true' });
-		if (req.body.includeSessions !== 'true' && req.session) {
-      await new Promise((resolve, reject) => req.session.destroy(error => error ? reject(error) : resolve()));
-    }
-    res.json({ ok: true, collections: result });
-	} catch (error) { next(error); }
-	finally { if (req.file?.path) await fs.rm(req.file.path, { force: true }); }
+		if (!req.file || String(req.body.confirm || '') !== 'RESTORE') {
+			if (filePath) await fs.rm(filePath, { force: true });
+			return res.status(400).json({ error: 'ファイルと RESTORE の確認入力が必要です。' });
+		}
+		if (dataOperationRunning) {
+			await fs.rm(filePath, { force: true });
+			return res.status(409).json({ error: 'バックアップまたは復元が実行中です。' });
+		}
+		const job = { id: randomUUID(), status: 'running', done: 0, total: null, startedAt: Date.now() };
+		restoreJobs.set(job.id, job);
+		for (const [id, old] of restoreJobs) if (Date.now() - old.startedAt > RESTORE_JOB_TTL_MS) restoreJobs.delete(id);
+		res.status(202).json(restoreJobView(job));
+		void (async () => {
+			try {
+				job.result = await restoreBackup(filePath, {
+					includeSessions: req.body.includeSessions === 'true',
+					onProgress: ({ done, total, collection }) => Object.assign(job, { done, total, collection })
+				});
+				job.status = 'success';
+				console.log(`復元完了: ${job.result.length} コレクション`);
+			} catch (error) {
+				console.error('復元失敗:', error);
+				job.error = error.status === 409 ? error.message : (error.message || '復元に失敗しました。');
+				job.status = 'failed';
+			} finally {
+				await fs.rm(filePath, { force: true }).catch(() => {});
+			}
+		})();
+	} catch (error) {
+		if (filePath) await fs.rm(filePath, { force: true }).catch(() => {});
+		next(error);
+	}
+});
+app.get('/api/restore-jobs/:id', (req, res) => {
+	const job = restoreJobs.get(req.params.id);
+	if (!job) return res.status(404).json({ error: '復元の実行状況が見つかりません。サーバーが再起動した可能性があります。データを確認してください。' });
+	res.set('Cache-Control', 'no-store').json(restoreJobView(job));
 });
 
 let backupScheduler;
@@ -662,7 +774,7 @@ const groupsPage = `<!doctype html><html lang="ja"><head><meta charset="UTF-8"><
 const groupsPageWithEdit = groupsPage.replace("<h2>'+esc(g.name)+'</h2>","<h2><input id=\"groupName\" value=\"'+esc(g.name)+'\" style=\"font:inherit;font-size:24px;font-weight:750;border:1px solid #e1e5ea;border-radius:5px;padding:5px 8px;max-width:100%\"></h2>").replace('JSON.stringify({members})','JSON.stringify({name:document.querySelector(\'#groupName\')?.value,members})').replace('.detail{display:none;margin-top:20px;padding:22px}.detail.open{display:block}', '.detail{display:none;position:fixed;z-index:5;inset:20px auto 20px 50%;transform:translateX(-50%);width:min(900px,calc(100% - 32px));max-height:calc(100vh - 40px);overflow:auto;margin:0;padding:22px;box-shadow:0 0 0 100vmax #17232266,0 20px 60px #17232233}.detail.open{display:block}@media(max-width:720px){.detail{inset:12px auto 12px 50%;max-height:calc(100vh - 24px)}}');
 const groupsPageWithMailNotice = groupsPageWithEdit.replace("if(!r.ok)return alert('削除に失敗しました');state.groups", "const result=await r.json();if(!r.ok)return alert(result.error||'削除に失敗しました');alert(result.warning||'グループを削除し、通知メールを送信しました');state.groups");
 
-const dataPage = `<!doctype html><html lang="ja"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>共通システム管理 | データ管理</title><style>:root{--ink:#17202d;--muted:#697586;--line:#e1e5ea;--paper:#f8f9fb;--panel:#fff;--accent:#087f73;--danger:#d94b4b}*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font-family:ui-sans-serif,system-ui,-apple-system,"Hiragino Kaku Gothic ProN",sans-serif;font-size:13px}.shell{max-width:1000px;margin:auto;padding:28px 38px 60px}.eyebrow{font-size:11px;letter-spacing:.12em;color:#788391;font-weight:800}.head h1{font-size:30px;margin:5px 0}.sub{color:var(--muted);font-size:12px}.nav{display:flex;gap:8px;margin:22px 0}.nav a{padding:8px 12px;color:#53616c;text-decoration:none;border-radius:4px}.nav a.active,.nav a:hover{background:#eef1f4}.panel{background:#fff;border:1px solid var(--line);border-radius:8px;padding:20px;margin-top:16px;box-shadow:0 5px 14px #18243410}.panel h2{font-size:16px;margin:0 0 8px}.actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}.button{border:0;border-radius:5px;padding:10px 14px;background:var(--ink);color:#fff;cursor:pointer}.button.light{background:#eef1f4;color:var(--ink)}.button.danger{background:var(--danger)}.backup-row{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:12px 0;border-bottom:1px solid #edf0f3}.backup-name{font-weight:700}.meta{display:block;color:var(--muted);font-size:11px;margin-top:3px}.restore-box{border:1px solid #f0d6d6;background:#fffafa;padding:14px;border-radius:6px}.restore-box input[type=file]{margin:12px 0}.confirm{width:100%;max-width:300px;padding:9px;border:1px solid #d8dfe6;border-radius:5px}.notice{margin-top:12px;color:var(--muted);font-size:12px}.empty{padding:18px;color:var(--muted)}@media(max-width:600px){.shell{padding:22px 16px}.backup-row{align-items:flex-start;flex-direction:column}.actions .button{width:100%}}</style></head><body><main class="shell"><header class="head"><div class="eyebrow">共通システム / 管理画面</div><h1>データ管理</h1><div class="sub">データのバックアップ、ダウンロード、復元を管理します</div></header><nav class="nav"><a href="/admin/common/">ダッシュボード</a><a href="/admin/common/users">ユーザー管理</a><a href="/admin/common/groups">グループ管理</a><a class="active" href="/admin/common/data">データ管理</a></nav><section class="panel"><h2>バックアップ</h2><p class="sub">MongoDB の全コレクションを ZIP 形式で保存します。自動バックアップは毎日0:00（東京時間）に実行されます。</p><div class="actions"><button class="button" id="create">今すぐバックアップを作成</button></div><div id="status" class="notice"></div></section><section class="panel"><h2>バックアップデータ</h2><div id="backups"><div class="empty">読み込み中...</div></div></section><section class="panel restore-box"><h2>バックアップから復元</h2><p class="sub">復元すると、ZIP 内に含まれるコレクションの現在データを置き換えます。実行前に必ず現在のバックアップを作成してください。</p><input id="file" type="file" accept=".zip,application/zip"><br><input id="confirm" class="confirm" placeholder="確認のため RESTORE と入力"><div class="actions"><button class="button danger" id="restore">復元を実行</button></div><div id="restoreStatus" class="notice"></div></section></main><script>const $=s=>document.querySelector(s);const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));async function requestJson(url,options){let response;try{response=await fetch(url,options)}catch{throw new Error('サーバーに接続できません。接続とバックアップ履歴を確認してください。')}if(response.redirected)throw new Error('ログイン状態を確認して画面を再読み込みしてください。');if(!(response.headers.get('content-type')||'').includes('application/json'))throw new Error('サーバーから正常な応答がありません（HTTP '+response.status+'）。バックアップ履歴とサーバーログを確認してください。');const result=await response.json();if(!response.ok)throw new Error(result.error||'処理に失敗しました（HTTP '+response.status+'）。');return result}async function waitForBackup(job){while(job.status==='running'){await new Promise(resolve=>setTimeout(resolve,1500));job=await requestJson('/admin/common/api/backups/jobs/'+encodeURIComponent(job.id))}if(job.status==='failed')throw new Error(job.error);return job.result}async function load(){const files=await requestJson('/admin/common/api/backups');if(files.some(file=>file.retentionWarning))$('#status').textContent=files.find(file=>file.retentionWarning).retentionWarning;$('#backups').innerHTML=files.length?files.map(file=>'<div class="backup-row"><div><span class="backup-name">'+esc(file.filename)+'</span><span class="meta">サーバー保存済み</span></div><a class="button light" href="/admin/common/api/backups/'+encodeURIComponent(file.filename)+'/download">ダウンロード</a></div>').join(''):'<div class="empty">バックアップはありません</div>'}$('#create').onclick=async()=>{const button=$('#create');button.disabled=true;$('#status').textContent='バックアップを作成しています...';try{const job=await requestJson('/admin/common/api/backups',{method:'POST'});const result=await waitForBackup(job);$('#status').textContent='作成しました: '+result.filename+(result.warning?' / '+result.warning:'');await load()}catch(error){$('#status').textContent=error.message}finally{button.disabled=false}};$('#restore').onclick=async()=>{const file=$('#file').files[0];if(!file)return $('#restoreStatus').textContent='ZIPファイルを選択してください';if($('#confirm').value!=='RESTORE')return $('#restoreStatus').textContent='確認欄に RESTORE と入力してください';const form=new FormData();form.append('backup',file);form.append('confirm',$('#confirm').value);$('#restoreStatus').textContent='復元しています...';try{const result=await requestJson('/admin/common/api/backups/restore',{method:'POST',body:form});$('#restoreStatus').textContent='復元しました: '+result.collections.map(item=>item.collection+'('+item.count+'件)').join(', ')}catch(error){$('#restoreStatus').textContent=error.message}};load().catch(error=>{$('#backups').textContent=error.message});</script></body></html>`;
+const dataPage = `<!doctype html><html lang="ja"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>共通システム管理 | データ管理</title><style>:root{--ink:#17202d;--muted:#697586;--line:#e1e5ea;--paper:#f8f9fb;--panel:#fff;--accent:#087f73;--danger:#d94b4b}*{box-sizing:border-box}body{margin:0;background:var(--paper);color:var(--ink);font-family:ui-sans-serif,system-ui,-apple-system,"Hiragino Kaku Gothic ProN",sans-serif;font-size:13px}.shell{max-width:1000px;margin:auto;padding:28px 38px 60px}.eyebrow{font-size:11px;letter-spacing:.12em;color:#788391;font-weight:800}.head h1{font-size:30px;margin:5px 0}.sub{color:var(--muted);font-size:12px}.nav{display:flex;gap:8px;margin:22px 0}.nav a{padding:8px 12px;color:#53616c;text-decoration:none;border-radius:4px}.nav a.active,.nav a:hover{background:#eef1f4}.panel{background:#fff;border:1px solid var(--line);border-radius:8px;padding:20px;margin-top:16px;box-shadow:0 5px 14px #18243410}.panel h2{font-size:16px;margin:0 0 8px}.actions{display:flex;gap:10px;flex-wrap:wrap;margin-top:16px}.button{border:0;border-radius:5px;padding:10px 14px;background:var(--ink);color:#fff;cursor:pointer}.button.light{background:#eef1f4;color:var(--ink)}.button.danger{background:var(--danger)}.backup-row{display:flex;align-items:center;justify-content:space-between;gap:14px;padding:12px 0;border-bottom:1px solid #edf0f3}.backup-name{font-weight:700}.meta{display:block;color:var(--muted);font-size:11px;margin-top:3px}.restore-box{border:1px solid #f0d6d6;background:#fffafa;padding:14px;border-radius:6px}.restore-box input[type=file]{margin:12px 0}.confirm{width:100%;max-width:300px;padding:9px;border:1px solid #d8dfe6;border-radius:5px}.notice{margin-top:12px;color:var(--muted);font-size:12px}.empty{padding:18px;color:var(--muted)}@media(max-width:600px){.shell{padding:22px 16px}.backup-row{align-items:flex-start;flex-direction:column}.actions .button{width:100%}}</style></head><body><main class="shell"><header class="head"><div class="eyebrow">共通システム / 管理画面</div><h1>データ管理</h1><div class="sub">データのバックアップ、ダウンロード、復元を管理します</div></header><nav class="nav"><a href="/admin/common/">ダッシュボード</a><a href="/admin/common/users">ユーザー管理</a><a href="/admin/common/groups">グループ管理</a><a class="active" href="/admin/common/data">データ管理</a></nav><section class="panel"><h2>バックアップ</h2><p class="sub">MongoDB の全コレクションを ZIP 形式で保存します。自動バックアップは毎日0:00（東京時間）に実行されます。</p><div class="actions"><button class="button" id="create">今すぐバックアップを作成</button></div><div id="status" class="notice"></div></section><section class="panel"><h2>バックアップデータ</h2><div id="backups"><div class="empty">読み込み中...</div></div></section><section class="panel restore-box"><h2>バックアップから復元</h2><p class="sub">復元すると、ZIP 内に含まれるコレクションの現在データを置き換えます。実行前に必ず現在のバックアップを作成してください。</p><input id="file" type="file" accept=".zip,application/zip"><br><input id="confirm" class="confirm" placeholder="確認のため RESTORE と入力"><div class="actions"><button class="button danger" id="restore">復元を実行</button></div><div id="restoreStatus" class="notice"></div></section></main><script>const $=s=>document.querySelector(s);const esc=v=>String(v??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));async function requestJson(url,options){let response;try{response=await fetch(url,options)}catch{throw new Error('サーバーに接続できません。接続とバックアップ履歴を確認してください。')}if(response.redirected)throw new Error('ログイン状態を確認して画面を再読み込みしてください。');if(!(response.headers.get('content-type')||'').includes('application/json'))throw new Error('サーバーから正常な応答がありません（HTTP '+response.status+'）。バックアップ履歴とサーバーログを確認してください。');const result=await response.json();if(!response.ok)throw new Error(result.error||'処理に失敗しました（HTTP '+response.status+'）。');return result}async function waitForBackup(job){while(job.status==='running'){await new Promise(resolve=>setTimeout(resolve,1500));job=await requestJson('/admin/common/api/backups/jobs/'+encodeURIComponent(job.id))}if(job.status==='failed')throw new Error(job.error);return job.result}async function load(){const files=await requestJson('/admin/common/api/backups');if(files.some(file=>file.retentionWarning))$('#status').textContent=files.find(file=>file.retentionWarning).retentionWarning;$('#backups').innerHTML=files.length?files.map(file=>'<div class="backup-row"><div><span class="backup-name">'+esc(file.filename)+'</span><span class="meta">サーバー保存済み</span></div><a class="button light" href="/admin/common/api/backups/'+encodeURIComponent(file.filename)+'/download">ダウンロード</a></div>').join(''):'<div class="empty">バックアップはありません</div>'}$('#create').onclick=async()=>{const button=$('#create');button.disabled=true;$('#status').textContent='バックアップを作成しています...';try{const job=await requestJson('/admin/common/api/backups',{method:'POST'});const result=await waitForBackup(job);$('#status').textContent='作成しました: '+result.filename+(result.warning?' / '+result.warning:'');await load()}catch(error){$('#status').textContent=error.message}finally{button.disabled=false}};$('#restore').onclick=async()=>{const file=$('#file').files[0];if(!file)return $('#restoreStatus').textContent='ZIPファイルを選択してください';if($('#confirm').value!=='RESTORE')return $('#restoreStatus').textContent='確認欄に RESTORE と入力してください';const form=new FormData();form.append('backup',file);form.append('confirm',$('#confirm').value);$('#restoreStatus').textContent='復元しています...';try{let job=await requestJson('/admin/common/api/backups/restore',{method:'POST',body:form});while(job.status==='running'){$('#restoreStatus').textContent='復元しています...（'+(job.done||0)+' / '+(job.total??'?')+' コレクション）。画面を閉じずにお待ちください。';await new Promise(resolve=>setTimeout(resolve,1500));job=await requestJson('/admin/common/api/restore-jobs/'+encodeURIComponent(job.id))}if(job.status==='failed')throw new Error(job.error);$('#restoreStatus').textContent='復元しました（'+job.result.length+' コレクション、'+job.result.reduce((sum,item)=>sum+item.count,0)+' 件）。ログインし直してください: '+job.result.map(item=>item.collection+'('+item.count+'件)').join(', ')}catch(error){$('#restoreStatus').textContent=error.message}};load().catch(error=>{$('#backups').textContent=error.message});</script></body></html>`;
 
 const dataPageWithLog = dataPage
 	.replace('files.map(file=>', 'files.map((file,index)=>')
@@ -686,7 +798,7 @@ const dataPageWithDelete = dataPageWithLog
   .replace("</div>').join('')", `'+(file.filename?'<button type="button" class="button danger" data-delete-backup="'+esc(file.filename)+'">削除</button>':'')+'</div>').join('')`);
 
 const dataPageWithRestoreOptions = dataPageWithDelete
-	.replace('<input id="confirm" class="confirm" placeholder="確認のため RESTORE と入力">', '<input id="confirm" class="confirm" placeholder="確認のため RESTORE と入力"><label style="display:block;margin-top:12px"><input id="includeSessions" type="checkbox"> セッションも復元する（通常はオフ推奨）</label><p class="notice">オフの場合、共通システムと町内会システムのセッションは復元せず、復元先の既存セッションも削除します。復元後はログインし直してください。復元中は対象アプリを停止してください。</p>')
+	.replace('<input id="confirm" class="confirm" placeholder="確認のため RESTORE と入力">', '<input id="confirm" class="confirm" placeholder="確認のため RESTORE と入力"><label style="display:block;margin-top:12px"><input id="includeSessions" type="checkbox"> セッションも復元する（通常はオフ推奨）</label><p class="notice">オフの場合、ZIP 内のセッションは復元せず、復元先のログイン（家計簿・メニュー）もすべて無効にします。復元後はログインし直してください。復元中は家計簿（accountbook）を停止するかメンテナンスモードにしてください。</p>')
 	.replace("form.append('confirm',$('#confirm').value)", "form.append('confirm',$('#confirm').value);form.append('includeSessions',$('#includeSessions').checked?'true':'false')");
 
 const page = `<!doctype html>

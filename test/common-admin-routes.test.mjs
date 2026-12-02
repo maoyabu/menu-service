@@ -69,3 +69,14 @@ test('backup page exposes a working manual delete action and refreshes the list'
   assert.ok(calls.some(call=>call.url==='/admin/common/api/backups/backup-latest.zip'&&call.options?.method==='DELETE'));
   assert.match(node('#backups').innerHTML,/バックアップはありません/);
 });
+
+test('restore progress is readable only by an unguessable job id after logins are cleared', () => {
+  let allowed = false;
+  auth({ path: '/api/restore-jobs/0f8fad5b-d9cb-469f-a165-70867728950e', method: 'GET', isAuthenticated: () => false }, response(), () => { allowed = true; });
+  assert.equal(allowed, true);
+  for (const req of [{ path: '/api/restore-jobs/abc', method: 'GET' }, { path: '/api/restore-jobs/0f8fad5b-d9cb-469f-a165-70867728950e', method: 'POST' }, { path: '/api/backups/jobs/0f8fad5b-d9cb-469f-a165-70867728950e', method: 'GET' }]) {
+    const res = response();
+    auth({ ...req, isAuthenticated: () => false }, res, () => assert.fail(req.path));
+    assert.equal(res.statusCode, 403);
+  }
+});
