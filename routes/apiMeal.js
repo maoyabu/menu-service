@@ -55,7 +55,9 @@ const buildMenuItem = ({
   imageUrls,
   url,
   tags,
-  source
+  source,
+  ingredients = [],
+  seasonings = []
 }) => ({
   id,
   mealType,
@@ -64,8 +66,61 @@ const buildMenuItem = ({
   imageUrls: imageUrls || [],
   url: url || '',
   tags: tags || [],
-  source
+  source,
+  ingredients,
+  seasonings
 });
+
+const normalizeSupplyItems = (menus, field) => {
+  const totals = new Map();
+  for (const menu of menus.filter(Boolean)) {
+    for (const item of menu?.[field] || []) {
+      const document = item?.name;
+      const name = field === 'ingredients' ? document?.ingredient : document?.seasoning;
+      if (!name) continue;
+      const unit = String(item?.unit || '').trim();
+      const amount = Number(item?.amount);
+      const key = `${String(document?._id || name)}:${unit}`;
+      const existing = totals.get(key) || {
+        id: String(document?._id || key),
+        name,
+        classification: document?.classification || '',
+        amount: 0,
+        unit
+      };
+      if (Number.isFinite(amount)) existing.amount += amount;
+      totals.set(key, existing);
+    }
+  }
+  return Array.from(totals.values()).sort((a, b) => a.name.localeCompare(b.name, 'ja'));
+};
+
+const suppliesForMenu = (menu) => {
+  const componentMenus = menu?.menuType === 'set' && Array.isArray(menu?.setMenus)
+    ? [menu, ...menu.setMenus]
+    : [menu];
+  return {
+    ingredients: normalizeSupplyItems(componentMenus, 'ingredients'),
+    seasonings: normalizeSupplyItems(componentMenus, 'seasoning')
+  };
+};
+
+const menuPopulate = {
+  path: 'menu',
+  select: 'name imageUrl url junle kind menu menuType setMenus ingredients seasoning',
+  populate: [
+    { path: 'ingredients.name', select: 'ingredient classification' },
+    { path: 'seasoning.name', select: 'seasoning classification' },
+    {
+      path: 'setMenus',
+      select: 'imageUrl ingredients seasoning',
+      populate: [
+        { path: 'ingredients.name', select: 'ingredient classification' },
+        { path: 'seasoning.name', select: 'seasoning classification' }
+      ]
+    }
+  ]
+};
 
 const parseTags = (menu) => {
   if (!menu) return [];
@@ -260,11 +315,7 @@ router.get('/day', authenticateToken, async (req, res) => {
         group: { $in: groupIds },
         date: { $gte: range.start, $lt: range.end }
       })
-        .populate({
-          path: 'menu',
-          select: 'name imageUrl url junle kind menu menuType setMenus',
-          populate: { path: 'setMenus', select: 'imageUrl' }
-        })
+        .populate(menuPopulate)
         .populate('group', 'group_name')
         .lean();
 
@@ -297,6 +348,7 @@ router.get('/day', authenticateToken, async (req, res) => {
         const imageUrls = (menu?.setMenus || [])
           .map((setMenu) => setMenu?.imageUrl || '')
           .filter((url) => url && url.length > 0);
+        const supplies = suppliesForMenu(menu);
         const item = buildMenuItem({
           id: String(record._id),
           mealType,
@@ -305,7 +357,9 @@ router.get('/day', authenticateToken, async (req, res) => {
           imageUrls,
           url: menu?.url || '',
           tags: parseTags(menu),
-          source: 'eaten'
+          source: 'eaten',
+          ingredients: supplies.ingredients,
+          seasonings: supplies.seasonings
         });
         container.meals[mealType].push(item);
       }
@@ -318,11 +372,7 @@ router.get('/day', authenticateToken, async (req, res) => {
         weekEnd: { $gte: range.start }
       })
         .populate('group', 'group_name')
-        .populate({
-          path: 'dayPlans.slots.menu',
-          select: 'name imageUrl url junle kind menu menuType setMenus',
-          populate: { path: 'setMenus', select: 'imageUrl' }
-        })
+        .populate({ ...menuPopulate, path: 'dayPlans.slots.menu' })
         .lean();
 
       for (const plan of plans) {
@@ -362,6 +412,7 @@ router.get('/day', authenticateToken, async (req, res) => {
               const imageUrls = (menu?.setMenus || [])
                 .map((setMenu) => setMenu?.imageUrl || '')
                 .filter((url) => url && url.length > 0);
+              const supplies = suppliesForMenu(menu);
               const item = buildMenuItem({
                 id: `${plan._id}-${dayPlan.dayIndex}-${mealType}-${menu._id}`,
                 mealType,
@@ -370,7 +421,9 @@ router.get('/day', authenticateToken, async (req, res) => {
                 imageUrls,
                 url: menu.url || '',
                 tags: parseTags(menu),
-                source: 'planned'
+                source: 'planned',
+                ingredients: supplies.ingredients,
+                seasonings: supplies.seasonings
               });
               container.meals[mealType].push(item);
             }
