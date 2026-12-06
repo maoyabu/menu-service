@@ -221,7 +221,7 @@ router.post('/login', async (req, res) => {
       return res.status(401).json({ error: 'invalid_credentials', message: 'IDまたはパスワードが違います' });
     }
 
-    const token = jwt.sign({ sub: String(user._id) }, JWT_SECRET, { expiresIn: '14d' });
+    const token = jwt.sign({ sub: String(user._id) }, JWT_SECRET, { expiresIn: '7d' });
     return res.json({
       token,
       user: {
