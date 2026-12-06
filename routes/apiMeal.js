@@ -105,6 +105,31 @@ const suppliesForMenu = (menu) => {
   };
 };
 
+const displayMenusFor = (menu) => {
+  if (menu?.menuType === 'set' && Array.isArray(menu?.setMenus) && menu.setMenus.length > 0) {
+    return menu.setMenus.filter((component) => component && component._id);
+  }
+  return menu ? [menu] : [];
+};
+
+const buildDisplayMenuItems = ({ menu, idPrefix, mealType, source }) => {
+  return displayMenusFor(menu).map((displayMenu, index) => {
+    const supplies = suppliesForMenu(displayMenu);
+    return buildMenuItem({
+      id: `${idPrefix}-${displayMenu._id || index}`,
+      mealType,
+      name: displayMenu.name || menu?.name || '',
+      imageUrl: displayMenu.imageUrl || '',
+      imageUrls: [],
+      url: displayMenu.url || '',
+      tags: parseTags(displayMenu),
+      source,
+      ingredients: supplies.ingredients,
+      seasonings: supplies.seasonings
+    });
+  });
+};
+
 const menuPopulate = {
   path: 'menu',
   select: 'name imageUrl url junle kind menu menuType setMenus ingredients seasoning',
@@ -113,7 +138,7 @@ const menuPopulate = {
     { path: 'seasoning.name', select: 'seasoning classification' },
     {
       path: 'setMenus',
-      select: 'imageUrl ingredients seasoning',
+      select: 'name imageUrl url junle kind menu menuType ingredients seasoning',
       populate: [
         { path: 'ingredients.name', select: 'ingredient classification' },
         { path: 'seasoning.name', select: 'seasoning classification' }
@@ -345,23 +370,13 @@ router.get('/day', authenticateToken, async (req, res) => {
             menuSet.add(menuId);
           }
         }
-        const imageUrls = (menu?.setMenus || [])
-          .map((setMenu) => setMenu?.imageUrl || '')
-          .filter((url) => url && url.length > 0);
-        const supplies = suppliesForMenu(menu);
-        const item = buildMenuItem({
-          id: String(record._id),
+        const items = buildDisplayMenuItems({
+          menu,
+          idPrefix: String(record._id),
           mealType,
-          name: menu?.name || '',
-          imageUrl: menu?.imageUrl || '',
-          imageUrls,
-          url: menu?.url || '',
-          tags: parseTags(menu),
-          source: 'eaten',
-          ingredients: supplies.ingredients,
-          seasonings: supplies.seasonings
+          source: 'eaten'
         });
-        container.meals[mealType].push(item);
+        container.meals[mealType].push(...items);
       }
     }
 
@@ -409,23 +424,13 @@ router.get('/day', authenticateToken, async (req, res) => {
               if (menuId && menuSet?.has(menuId)) {
                 continue;
               }
-              const imageUrls = (menu?.setMenus || [])
-                .map((setMenu) => setMenu?.imageUrl || '')
-                .filter((url) => url && url.length > 0);
-              const supplies = suppliesForMenu(menu);
-              const item = buildMenuItem({
-                id: `${plan._id}-${dayPlan.dayIndex}-${mealType}-${menu._id}`,
+              const items = buildDisplayMenuItems({
+                menu,
+                idPrefix: `${plan._id}-${dayPlan.dayIndex}-${mealType}`,
                 mealType,
-                name: menu.name || '',
-                imageUrl: menu.imageUrl || '',
-                imageUrls,
-                url: menu.url || '',
-                tags: parseTags(menu),
-                source: 'planned',
-                ingredients: supplies.ingredients,
-                seasonings: supplies.seasonings
+                source: 'planned'
               });
-              container.meals[mealType].push(item);
+              container.meals[mealType].push(...items);
             }
           }
         }
