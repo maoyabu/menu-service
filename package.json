@@ -1,5 +1,8 @@
 {
   "type": "module",
+  "engines": {
+    "node": ">=26 <27"
+  },
   "scripts": {
     "start": "node index.mjs",
     "dev": "nodemon index.mjs",
