@@ -93,6 +93,17 @@
   </div>
 </div>
 
+<style>
+  @media (max-width: 640px) {
+    [data-menu-modal] { overflow-y: auto; overscroll-behavior: contain; padding: max(8px, env(safe-area-inset-top)) 8px max(8px, env(safe-area-inset-bottom)); }
+    [data-menu-modal-dialog] { width: 100%; max-width: none; max-height: calc(100dvh - 16px); margin: 0 auto; display: flex; flex-direction: column; overflow: hidden; border-radius: 16px; }
+    [data-menu-modal-dialog] > .flex:first-child { flex: 0 0 auto; padding: 12px 16px; }
+    [data-menu-modal-dialog] > .p-4 { min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 12px; }
+    [data-menu-modal-list] { max-height: 38dvh; -webkit-overflow-scrolling: touch; }
+    [data-menu-modal] button, [data-menu-modal] select, [data-menu-modal] input { min-height: 42px; }
+  }
+</style>
+
 <button type="button" data-action="save-week-plan" class="hidden" aria-hidden="true" tabindex="-1">保存</button>
 
 <script>
