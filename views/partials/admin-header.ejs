@@ -62,34 +62,35 @@
 </header>
 <% } else { %>
 <% const headerClass = `${serviceHeaderClass} shadow-sm`; %>
-<header data-sticky-header class="sticky top-0 z-50 relative flex items-center gap-3 px-4 sm:px-6 py-3 transition-colors duration-300 border-b <%= headerClass %>">
-  <div class="flex items-center gap-3 text-lg font-semibold text-gray-800 shrink-0">
+<header data-sticky-header class="sticky top-0 z-50 relative flex items-center gap-2 sm:gap-3 px-3 sm:px-6 py-3 transition-colors duration-300 border-b <%= headerClass %>">
+  <div class="flex min-w-0 items-center gap-2 sm:gap-3 text-lg font-semibold text-gray-800">
     <button type="button" data-menu-open class="relative inline-flex h-10 w-10 items-center justify-center rounded-md hover:bg-gray-100 text-gray-700 cursor-pointer select-none z-[70] shrink-0" aria-label="メニューを開く" aria-expanded="false" aria-controls="app-menu-drawer" role="button">
       <span aria-hidden="true" class="absolute inset-0"></span>
       <i data-lucide="menu" class="w-6 h-6"></i>
     </button>
-    <a href="<%= serviceHome %>" class="flex items-center gap-2 hover:underline">
+    <a href="<%= serviceHome %>" class="flex min-w-0 items-center gap-2 hover:underline">
       <% const serviceIcon = currentService === 'stock' ? 'package' : (currentService === 'packing' ? 'clipboard-list' : (currentService === 'board' ? 'messages-square' : 'calendar')); %>
-      <i data-lucide="<%= serviceIcon %>" class="w-5 h-5 <%= serviceAccent %>"></i>
-      <span class="text-base font-semibold <%= serviceAccent %>"><%= serviceLabel %></span>
+      <i data-lucide="<%= serviceIcon %>" class="w-5 h-5 shrink-0 <%= serviceAccent %>"></i>
+      <span class="truncate whitespace-nowrap text-base font-semibold <%= serviceAccent %>"><%= serviceLabel %></span>
     </a>
-    <span class="inline-flex items-center gap-2 rounded-full border border-gray-200 bg-white/70 px-3 py-1 text-xs font-semibold text-gray-700">
-      <i data-lucide="users" class="w-4 h-4"></i>
-      <span><%= headerGroupName || 'グループ未選択' %></span>
+    <%# スマホ幅ではグループ名をメニュー(ドロワー)側の表示に任せる %>
+    <span class="hidden sm:inline-flex min-w-0 max-w-[12rem] items-center gap-2 rounded-full border border-gray-200 bg-white/70 px-3 py-1 text-xs font-semibold text-gray-700">
+      <i data-lucide="users" class="w-4 h-4 shrink-0"></i>
+      <span class="truncate whitespace-nowrap"><%= headerGroupName || 'グループ未選択' %></span>
     </span>
   </div>
 
-  <div class="pointer-events-none flex-1 min-w-0 flex items-center justify-center px-2 text-center font-bold">
+  <div class="pointer-events-none hidden sm:flex flex-1 min-w-0 items-center justify-center px-2 text-center font-bold">
     <span class="hidden md:inline text-lg <%= serviceTitleClass %>">
       <img src="/icon.png" alt="" class="inline-block w-9 h-9 mr-2 align-[-9px]" aria-hidden="true">
       REPALACE｜暮らしを整える場所
     </span>
-    <span class="md:hidden text-base <%= serviceTitleClass %>">
+    <span class="md:hidden truncate whitespace-nowrap text-base <%= serviceTitleClass %>">
       REPALACE
     </span>
   </div>
 
-  <div class="flex items-center gap-3 shrink-0">
+  <div class="ml-auto flex items-center gap-2 sm:gap-3 shrink-0">
     <% if (typeof user !== 'undefined' && user) { %>
       <a href="/notices" class="inline-flex items-center justify-center w-9 h-9 rounded-full border border-gray-200 text-gray-600 hover:bg-gray-100" aria-label="お知らせ" title="お知らせ">
         <i data-lucide="megaphone" class="w-4 h-4"></i>
@@ -104,11 +105,11 @@
       </form>
     <% } else { %>
       <div class="flex items-center gap-2">
-        <a href="https://colts-wish-krs.craft.me/qQrgjsNkauAsKQ" target="_blank" rel="noopener noreferrer" class="flex items-center gap-1 bg-blue-600 text-white px-3 py-1 rounded hover:bg-blue-700">
+        <a href="https://colts-wish-krs.craft.me/qQrgjsNkauAsKQ" target="_blank" rel="noopener noreferrer" class="flex items-center gap-1 whitespace-nowrap bg-blue-600 text-white px-2 sm:px-3 py-1 rounded hover:bg-blue-700" aria-label="ガイド" title="ガイド">
           <i data-lucide="book-open" class="w-4 h-4"></i>
-          <span>ガイド</span>
+          <span class="hidden sm:inline">ガイド</span>
         </a>
-        <a href="/user/login" class="flex items-center gap-1 border border-gray-300 px-3 py-1 rounded hover:bg-gray-50">
+        <a href="/user/login" class="flex items-center gap-1 whitespace-nowrap border border-gray-300 bg-white/70 px-2 sm:px-3 py-1 rounded hover:bg-gray-50">
           <i data-lucide="log-in" class="w-4 h-4"></i>
           <span>ログイン</span>
         </a>

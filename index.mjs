@@ -227,7 +227,11 @@ app.get('/', (req, res) => {
   if (req.isAuthenticated() && req.user?.isAdmin) {
     return res.redirect('/admin-top');
   }
-  return res.redirect('/login');
+  // 利用者がトップを開いたときに管理画面のログインへ行かないようにする
+  if (req.isAuthenticated()) {
+    return res.redirect('/users/my-top');
+  }
+  return res.redirect('/user/login');
 });
 
 const PORT = process.env.PORT || 3001;

@@ -13,11 +13,11 @@
       <% } %>
       <label class="text-sm font-semibold text-gray-700">
         From
-        <input type="date" name="fromDate" value="<%= rangeStartInput || '' %>" class="mt-1 block rounded-lg border border-gray-300 px-3 py-2 text-sm">
+        <input type="date" name="fromDate" value="<%= rangeStartInput || '' %>" class="mt-1 block rounded-lg border border-gray-300 px-3 py-2 text-base sm:text-sm">
       </label>
       <label class="text-sm font-semibold text-gray-700">
         To
-        <input type="date" name="toDate" value="<%= rangeEndInput || '' %>" class="mt-1 block rounded-lg border border-gray-300 px-3 py-2 text-sm">
+        <input type="date" name="toDate" value="<%= rangeEndInput || '' %>" class="mt-1 block rounded-lg border border-gray-300 px-3 py-2 text-base sm:text-sm">
       </label>
       <button type="submit" class="inline-flex items-center gap-2 rounded-lg bg-blue-600 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-700">
         <span class="lucide w-4 h-4" data-lucide="refresh-cw"></span>
@@ -73,13 +73,13 @@
       const id = `${item.type}:${item.name}:${item.unit||''}`;
       li.dataset.key = id;
       li.innerHTML = `
-        <label class="flex items-start gap-2 w-full">
-          <input type="checkbox" class="mt-1" ${checked ? 'checked' : ''} />
-          <span class="flex-1">
-            <span class="text-sm font-medium text-gray-800">${item.name}</span>
+        <label class="flex min-h-[44px] w-full cursor-pointer items-start gap-3 py-1">
+          <input type="checkbox" class="mt-0.5 h-5 w-5 shrink-0" ${checked ? 'checked' : ''} />
+          <span class="min-w-0 flex-1 break-words">
+            <span class="text-base sm:text-sm font-medium text-gray-800">${item.name}</span>
             ${item.unit || item.amount ? `<span class="ml-2 text-xs text-gray-600">${fmtAmount(item)}</span>`: ''}
           </span>
-          <span class="text-[10px] rounded-full px-2 py-0.5 border ${item.type==='ingredient' ? 'bg-emerald-50 border-emerald-200 text-emerald-700' : 'bg-amber-50 border-amber-200 text-amber-700'}">${item.type==='ingredient' ? '食材' : '調味料'}</span>
+          <span class="shrink-0 text-[10px] rounded-full px-2 py-0.5 border ${item.type==='ingredient' ? 'bg-emerald-50 border-emerald-200 text-emerald-700' : 'bg-amber-50 border-amber-200 text-amber-700'}">${item.type==='ingredient' ? '食材' : '調味料'}</span>
         </label>`;
       return li;
     };
