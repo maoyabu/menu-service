@@ -5,6 +5,9 @@ import Group from '../models/groups.js';
 import MenuDo from '../models/menuDo.js';
 import WeeklyMenuPlan from '../models/weeklyMenuPlan.js';
 import MenuApiConfig from '../models/menu_api_config.js';
+import Menu from '../models/menu.js';
+import Ingredient from '../models/ingredients.js';
+import Seasoning from '../models/seasonings.js';
 
 const router = express.Router();
 const JWT_SECRET = process.env.JWT_SECRET || 'dev-secret';
@@ -462,5 +465,136 @@ router.get('/day', authenticateToken, async (req, res) => {
     return res.status(500).json({ error: 'failed', message: err?.message || '' });
   }
 });
+
+// ---- 検索API（iOSアプリの検索画面用） ----
+
+const SEARCH_LIMIT = 100;
+
+const escapeRegex = (text) => String(text || '').replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+const sortedUnique = (values) => Array.from(new Set(values.filter(Boolean).map(String)))
+  .sort((a, b) => a.localeCompare(b, 'ja'));
+
+// 共通マスタ + 指定グループ専用データを対象にする。グループはアクセス権を確認する。
+const supplyScopeFor = async (userId, groupIdParam) => {
+  const groupId = String(groupIdParam || '').trim();
+  const globalScope = [{ group: { $exists: false } }, { group: null }];
+  if (!groupId) return { $or: globalScope };
+  const groups = await findAccessibleGroups(userId);
+  const accessible = groups.some((group) => String(group._id) === groupId);
+  return { $or: accessible ? [...globalScope, { group: groupId }] : globalScope };
+};
+
+const numberOrNull = (value) => (Number.isFinite(value) ? value : null);
+
+const toSupplyDetail = (doc, nameField) => ({
+  id: String(doc._id),
+  name: doc[nameField] || '',
+  classification: doc.classification || '',
+  yomi: doc.yomi || '',
+  energy: numberOrNull(doc.energy),
+  water: numberOrNull(doc.water),
+  protein: numberOrNull(doc.protein),
+  lipid: numberOrNull(doc.lipid),
+  carbohydrate: numberOrNull(doc.carbohydrate),
+  units: Array.isArray(doc.unit) ? doc.unit.filter(Boolean) : [],
+  season: Array.isArray(doc.season) ? doc.season.filter(Boolean) : [],
+  month: Array.isArray(doc.month) ? doc.month.filter(Boolean) : [],
+  wikiUrl: doc.wikiUrl || '',
+  imageUrl: doc.imageUrl || '',
+  comment: doc.comment || ''
+});
+
+// 検索条件の選択肢（レシピのジャンル・種類、食材・調味料の分類）
+router.get('/search/facets', authenticateToken, async (req, res) => {
+  try {
+    const scope = await supplyScopeFor(req.apiUser._id, req.query.groupId);
+    const publicMenu = { isPrivate: { $ne: true } };
+    const [junles, kinds, ingredientClasses, seasoningClasses] = await Promise.all([
+      Menu.distinct('junle', publicMenu),
+      Menu.distinct('kind', publicMenu),
+      Ingredient.distinct('classification', scope),
+      Seasoning.distinct('classification', scope)
+    ]);
+    return res.json({
+      recipeGenres: sortedUnique(junles),
+      recipeKinds: sortedUnique(kinds),
+      ingredientClassifications: sortedUnique(ingredientClasses),
+      seasoningClassifications: sortedUnique(seasoningClasses)
+    });
+  } catch (err) {
+    console.error('api meal search facets error:', err);
+    return res.status(500).json({ error: 'failed', message: err?.message || '' });
+  }
+});
+
+// レシピ検索：フリーワード / ジャンル(junle) / 種類(kind)
+router.get('/search/recipes', authenticateToken, async (req, res) => {
+  try {
+    const keyword = String(req.query.q || '').trim();
+    const genre = String(req.query.genre || '').trim();
+    const kind = String(req.query.kind || '').trim();
+    const filters = [{ isPrivate: { $ne: true } }];
+    if (keyword) {
+      const rx = new RegExp(escapeRegex(keyword), 'i');
+      filters.push({ $or: [{ name: rx }, { yomi: rx }, { menu: rx }, { cook: rx }] });
+    }
+    if (genre) filters.push({ junle: genre });
+    if (kind) filters.push({ kind });
+
+    const menus = await Menu.find({ $and: filters })
+      .select('name imageUrl url junle kind menu cook time')
+      .sort({ yomi: 1, name: 1 })
+      .limit(SEARCH_LIMIT)
+      .lean();
+
+    return res.json({
+      recipes: menus.map((menu) => ({
+        id: String(menu._id),
+        name: menu.name || '',
+        imageUrl: menu.imageUrl || '',
+        url: menu.url || '',
+        genre: menu.junle || '',
+        kind: menu.kind || '',
+        category: menu.menu || '',
+        cook: menu.cook || '',
+        time: menu.time || ''
+      }))
+    });
+  } catch (err) {
+    console.error('api meal search recipes error:', err);
+    return res.status(500).json({ error: 'failed', message: err?.message || '' });
+  }
+});
+
+const supplySearchHandler = (Model, nameField) => async (req, res) => {
+  try {
+    const keyword = String(req.query.q || '').trim();
+    const classification = String(req.query.classification || '').trim();
+    const filters = [await supplyScopeFor(req.apiUser._id, req.query.groupId)];
+    if (keyword) {
+      const rx = new RegExp(escapeRegex(keyword), 'i');
+      filters.push({ $or: [{ [nameField]: rx }, { yomi: rx }] });
+    }
+    if (classification) filters.push({ classification });
+
+    const docs = await Model.find({ $and: filters })
+      .select(`${nameField} classification yomi energy water protein lipid carbohydrate unit season month wikiUrl imageUrl comment`)
+      .sort({ yomi: 1, [nameField]: 1 })
+      .limit(SEARCH_LIMIT)
+      .lean();
+
+    return res.json({ items: docs.map((doc) => toSupplyDetail(doc, nameField)) });
+  } catch (err) {
+    console.error(`api meal search ${nameField} error:`, err);
+    return res.status(500).json({ error: 'failed', message: err?.message || '' });
+  }
+};
+
+// 食材検索：フリーワード / 分類
+router.get('/search/ingredients', authenticateToken, supplySearchHandler(Ingredient, 'ingredient'));
+
+// 調味料検索：フリーワード / 分類
+router.get('/search/seasonings', authenticateToken, supplySearchHandler(Seasoning, 'seasoning'));
 
 export default router;
